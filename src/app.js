@@ -3192,6 +3192,34 @@ if (starBtn) starBtn.addEventListener('click', (e) => {
     toggleStarCurrentQuestion();
 });
 if (showStarredBtn) showStarredBtn.addEventListener('click', openCollectionPage);
+
+const quizWidthToggleBtn = document.getElementById('toggleQuizWidth');
+const QUIZ_WIDE_STORAGE_KEY = 'teah-quiz-wide';
+
+function applyQuizWidth(wide) {
+    quizContainer?.classList.toggle('wide-mode', wide);
+    if (!quizWidthToggleBtn) return;
+    quizWidthToggleBtn.classList.toggle('active', wide);
+    quizWidthToggleBtn.setAttribute('aria-pressed', String(wide));
+    quizWidthToggleBtn.title = wide ? '標準寬度' : '寬版顯示';
+    quizWidthToggleBtn.setAttribute('aria-label', wide ? '切換標準寬度' : '切換寬版顯示');
+}
+
+function loadQuizWidthPreference() {
+    let wide = false;
+    try { wide = localStorage.getItem(QUIZ_WIDE_STORAGE_KEY) === 'true'; } catch {}
+    applyQuizWidth(wide);
+}
+
+if (quizWidthToggleBtn) {
+    loadQuizWidthPreference();
+    quizWidthToggleBtn.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        const wide = !quizContainer?.classList.contains('wide-mode');
+        applyQuizWidth(wide);
+        try { localStorage.setItem(QUIZ_WIDE_STORAGE_KEY, String(wide)); } catch {}
+    });
+}
 // ========== 深色模式功能 ==========
 
 // 深色模式相關變數
