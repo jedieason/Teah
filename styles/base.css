@@ -3040,15 +3040,6 @@ p {
     flex-shrink: 0;
 }
 
-.width-toggle-btn .width-collapse-icon,
-.width-toggle-btn.active .width-expand-icon {
-    display: none;
-}
-
-.width-toggle-btn.active .width-collapse-icon {
-    display: block;
-}
-
 .star-btn .star-fill {
     fill: transparent;
     transition: fill 0.2s ease;

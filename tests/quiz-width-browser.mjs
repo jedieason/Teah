@@ -49,16 +49,23 @@ try {
     const toggleBox = await toggleBtn.boundingBox();
     const starBox = await starBtn.boundingBox();
     assert.ok(toggleBox && starBox);
+    assert.equal(Math.round(toggleBox.width), 24);
+    assert.equal(Math.round(toggleBox.height), 24);
     assert.ok(toggleBox.x + toggleBox.width <= starBox.x, 'Width toggle must sit on the left of starQuestion');
 
     const defaultBox = await page.locator('.quiz-container').boundingBox();
     assert.ok(Math.abs(defaultBox.width - 1280 * 0.75) < 2, `Expected ~960px default width, got ${defaultBox.width}`);
     assert.equal(await toggleBtn.getAttribute('aria-pressed'), 'false');
+    assert.equal(await toggleBtn.locator('svg').count(), 1);
+    const expandPath = await toggleBtn.locator('svg path').getAttribute('d');
 
     await toggleBtn.click();
     const wideBox = await page.locator('.quiz-container').boundingBox();
     assert.ok(Math.abs(wideBox.width - 1280 * 0.95) < 2, `Expected ~1216px wide width, got ${wideBox.width}`);
     assert.equal(await toggleBtn.getAttribute('aria-pressed'), 'true');
+    assert.equal(await toggleBtn.locator('svg').count(), 1);
+    const collapsePath = await toggleBtn.locator('svg path').getAttribute('d');
+    assert.notEqual(collapsePath, expandPath);
     assert.equal(await page.evaluate(() => localStorage.getItem('teah-quiz-wide')), 'true');
 
     // Persists across reload and remains visible even when exam-active is set

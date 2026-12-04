@@ -3195,6 +3195,8 @@ if (showStarredBtn) showStarredBtn.addEventListener('click', openCollectionPage)
 
 const quizWidthToggleBtn = document.getElementById('toggleQuizWidth');
 const QUIZ_WIDE_STORAGE_KEY = 'teah-quiz-wide';
+const QUIZ_WIDTH_EXPAND_PATH = 'M120-120v-200h80v120h120v80H120Zm520 0v-80h120v-120h80v200H640ZM120-640v-200h200v80H200v120h-80Zm640 0v-120H640v-80h200v200h-80Z';
+const QUIZ_WIDTH_COLLAPSE_PATH = 'M240-120v-120H120v-80h200v200h-80Zm400 0v-200h200v80H720v120h-80ZM120-640v-80h120v-120h80v200H120Zm520 0v-200h80v120h120v80H640Z';
 
 function applyQuizWidth(wide) {
     quizContainer?.classList.toggle('wide-mode', wide);
@@ -3203,6 +3205,8 @@ function applyQuizWidth(wide) {
     quizWidthToggleBtn.setAttribute('aria-pressed', String(wide));
     quizWidthToggleBtn.title = wide ? '標準寬度' : '寬版顯示';
     quizWidthToggleBtn.setAttribute('aria-label', wide ? '切換標準寬度' : '切換寬版顯示');
+    const iconPath = quizWidthToggleBtn.querySelector('svg path');
+    if (iconPath) iconPath.setAttribute('d', wide ? QUIZ_WIDTH_COLLAPSE_PATH : QUIZ_WIDTH_EXPAND_PATH);
 }
 
 function loadQuizWidthPreference() {
