@@ -332,7 +332,7 @@ try {
     await page.waitForFunction(bank => window.__testDatabase[bank][0].answer === 'A' && window.__testDatabase.mistakes['test-user'][bank].old.answer === 'A', bank);
     assert.equal(await page.evaluate(bank => window.__testDatabase.mistakes['test-user'][bank].old.count, bank), 3);
     await page.locator('.quiz-title').click();
-    await page.locator('.folder-back').click();
+    await page.getByRole('button', { name: '全部科目', exact: true }).click();
     await page.locator('.unit-card').filter({ hasText: '藥理' }).click();
     await page.locator('.unit-card').first().click();
     assert.equal(await page.locator('#quizActionResumeBtn').isVisible(), false);

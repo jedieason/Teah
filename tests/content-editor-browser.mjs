@@ -117,7 +117,7 @@ try {
 
     // Test folder level three-dots: "編輯整個題庫"
     // Navigate back to folder level
-    await page.locator('.folder-back').click();
+    await page.getByRole('button', { name: '全部科目', exact: true }).click();
     await page.locator('.bank-folder').waitFor({ state: 'visible' });
 
     const folderCard = page.locator('.bank-folder').filter({ hasText: '藥理區段一' });

@@ -134,7 +134,7 @@ try {
     await page.screenshot({ path: 'artifacts/qa/library-dark-mobile.png', fullPage: true });
     await page.evaluate(() => document.documentElement.classList.remove('dark-mode'));
     // Return to root and test archiving an entire unit in managing mode
-    await page.locator('.folder-back').click();
+    await page.getByRole('button', { name: '全部科目', exact: true }).click();
     await toggleManage();
     assert.equal(await page.locator('#bankSelectionBar').isVisible(), true);
     assert.equal(await page.locator('#bankSelectionCancel').isEnabled(), true);

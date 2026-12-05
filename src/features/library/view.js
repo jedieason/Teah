@@ -12,7 +12,6 @@ const icons = {
     folder: '<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z"/>',
     bank: '<path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v5h4M9 12h6M9 16h6"/>',
     more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
-    back: '<path d="m14 6-6 6 6 6"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
     list: '<path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/>',
 };
@@ -137,7 +136,7 @@ export function mountBankLibrary({ grid, navigation, input, getUser, getProgress
     function navigate(next) {
         folder = next; query = ''; input.value = ''; selection.clear();
         onFolder(next); render(); refreshSearch();
-        (navigation.querySelector('.folder-back') || grid.querySelector('button'))?.focus({ preventScroll: true });
+        (navigation.querySelector('.bank-location button') || grid.querySelector('button'))?.focus({ preventScroll: true });
     }
     function openFolderMenu(trigger, subject, banks) {
         if (busy) return;
@@ -204,8 +203,6 @@ export function mountBankLibrary({ grid, navigation, input, getUser, getProgress
         navigation.replaceChildren();
         const location = node('div', null, navigation, 'bank-location');
         if (folder) {
-            const back = button(null, location, () => navigate(null), 'folder-back bank-icon-button');
-            back.innerHTML = icon('back'); back.setAttribute('aria-label', '返回全部科目');
             button(archived ? '典藏庫' : '全部科目', location, () => navigate(null));
             node('span', '／', location, 'bank-muted');
             node('h3', folder, location, 'folder-title');
