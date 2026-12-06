@@ -74,7 +74,8 @@ async function updateRestorePreview(user) {
         if (!p) { hideSection(); return; }
 
         const isMistake = p.sessionKind === 'mistake' || !!p.isMistakePracticeMode || (typeof activeQuizName === 'string' && activeQuizName.startsWith('session_') && !!p.isMistakePracticeMode);
-        const fileName = isMistake ? '錯題複習' : resolveQuizTitle({ selectedJson: getBankTitle(p.selectedJson), sessionKind: p.sessionKind, defaultTitle: '最近的中斷點' });
+        const baseName = isMistake ? '錯題複習' : resolveQuizTitle({ selectedJson: getBankTitle(p.selectedJson), sessionKind: p.sessionKind, defaultTitle: '最近的中斷點' });
+        const fileName = !isMistake && p.isSkipRepeatMode ? `${baseName} · 非考古題` : baseName;
 
         let total = 0;
         let done = 0;
@@ -110,6 +111,7 @@ async function updateRestorePreview(user) {
 let sessionId = crypto.randomUUID();
 let sessionMode = 'study';
 let sessionKind = 'bank';
+let isSkipRepeatMode = false;
 let sessionTimeLimit = 15;
 let activeShuffleOptions = false;
 let customSession = null;
@@ -207,10 +209,10 @@ async function initQuiz() {
     libraryLocations[libraryPage].scroll = window.scrollY;
     if (['library', 'archive'].includes(libraryPage)) libraryLocations[libraryPage].query = document.getElementById('bankSearch').value;
     sessionId = crypto.randomUUID();
-    const isSkipRepeatMode = !!customSession?.isSkipRepeatMode;
+    isSkipRepeatMode = !!customSession?.isSkipRepeatMode;
     activeShuffleOptions = customSession ? (customSession.shuffleOptions ?? (quizOrderMode === 'shuffle')) : (quizOrderMode === 'shuffle');
     sessionTimeLimit = customSession?.timeLimit ?? 15;
-    sessionKind = customSession ? 'custom' : 'bank';
+    sessionKind = customSession && !isSkipRepeatMode ? 'custom' : 'bank';
     sessionMode = customSession?.mode || 'study';
     document.body.classList.toggle('exam-active', sessionMode === 'exam');
     isMistakePracticeMode = false;
@@ -1076,6 +1078,7 @@ function showEndScreen() {
 
         isMistakePracticeMode = true;
         sessionKind = 'mistake';
+        isSkipRepeatMode = false;
         sessionId = crypto.randomUUID(); sessionMode = 'study';
         document.body.classList.remove('exam-active');
         allQuestions = wrongListToRedo.map(q => {
@@ -2097,6 +2100,7 @@ function saveProgress() {
         sessionMode,
         sessionKind: isMistake ? 'mistake' : sessionKind,
         isMistakePracticeMode: !!isMistake,
+        isSkipRepeatMode: !isMistake && !!isSkipRepeatMode,
         sessionTimeLimit,
         lastUpdated: Date.now()
     }));
@@ -2180,6 +2184,7 @@ function restoreProgress(quizName = null) {
         sessionKind = p.sessionKind || (p.isMistakePracticeMode ? 'mistake' : 'bank');
         sessionTimeLimit = p.sessionTimeLimit ?? 15;
         isMistakePracticeMode = !!(p.isMistakePracticeMode || sessionKind === 'mistake');
+        isSkipRepeatMode = !isMistakePracticeMode && !!p.isSkipRepeatMode;
         document.body.classList.toggle('exam-active', sessionMode === 'exam');
 
         if (p.allQuestions) {
@@ -2262,7 +2267,8 @@ function restoreProgress(quizName = null) {
 
         document.querySelector('.start-screen').style.display = 'none';
         document.querySelector('.quiz-container').style.display = 'flex';
-        const titleText = isMistakePracticeMode ? '錯題複習' : resolveQuizTitle({ selectedJson: getBankTitle(selectedJson), sessionKind });
+        const baseTitle = isMistakePracticeMode ? '錯題複習' : resolveQuizTitle({ selectedJson: getBankTitle(selectedJson), sessionKind });
+        const titleText = !isMistakePracticeMode && isSkipRepeatMode ? `${baseTitle} · 非考古題` : baseTitle;
         document.querySelector('.quiz-title').innerText = `${titleText}`;
         document.title = `${titleText} - 題矣`;
 
@@ -3394,6 +3400,7 @@ async function startMistakePractice(items) {
     sessionId = crypto.randomUUID(); sessionMode = 'study';
     sessionKind = 'mistake';
     isMistakePracticeMode = true;
+    isSkipRepeatMode = false;
     document.body.classList.remove('exam-active');
     const sourceKeys = [...new Set(items.map(m => m.sourcePath || m.quizKey))];
     const sources = new Map();
@@ -3780,6 +3787,7 @@ function returnHome() {
     if (libraryPage === 'collection') openCollectionPage();
     document.getElementById('bankSearch').value = libraryLocations[libraryPage].query || '';
     updateRestorePreview(auth.currentUser);
+    if (Object.keys(catalogData).length) bankLibrary.render(catalogData, { archived: viewArchiveMode, folder: currentActiveFolder });
     fetchQuizList().then(() => window.scrollTo(0, libraryLocations[libraryPage].scroll));
 }
 const quizTitleLink = document.querySelector('.quiz-title');

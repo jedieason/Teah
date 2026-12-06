@@ -113,8 +113,53 @@ try {
 
     await page.screenshot({ path: 'artifacts/qa/dedup-quiz-running.png' });
 
+    // Return home mid-quiz and verify progress is tracked on the bank card and folder card
+    await page.locator('.quiz-title').click();
+    await page.locator('.start-screen').waitFor({ state: 'visible' });
+    const b08ProgressMid = await page.locator('.unit-card').filter({ hasText: 'B08 考古' }).locator('.bank-progress').textContent();
+    assert.equal(b08ProgressMid.trim(), '已作答 1/2 (50%)', `Expected B08 card progress to show 1/2 (50%), got: ${b08ProgressMid}`);
+
+    // Verify resume banner reflects the dedup quiz progress
+    await page.locator('#continue-section').waitFor({ state: 'visible' });
+    const resumeTitle = await page.locator('#continue-title-text').textContent();
+    const resumeStats = await page.locator('#continue-stats-text').textContent();
+    assert.ok(resumeTitle.includes('非考古題'), `Expected resume title to include 非考古題, got: ${resumeTitle}`);
+    assert.equal(resumeStats.trim(), '進度：1/2', `Expected resume stats 進度：1/2, got: ${resumeStats}`);
+
+    // Navigate back to folder list and verify folder progress includes the dedup answered count
+    await page.getByRole('button', { name: '全部科目', exact: true }).click();
+    const expectedFolderTotal = 2 + b09.length + b10.length;
+    const expectedFolderPercent = Math.round(1 / expectedFolderTotal * 100);
+    const folderProgressMid = await page.locator('.unit-card').filter({ hasText: '檢驗醫學區段一' }).locator('.bank-progress').textContent();
+    assert.equal(
+        folderProgressMid.trim(),
+        `已作答 1/${expectedFolderTotal} (${expectedFolderPercent}%)`,
+        `Expected folder progress to include dedup count, got: ${folderProgressMid}`
+    );
+
+    // Re-enter folder -> B08 modal -> resume and finish Q2
+    await page.locator('.unit-card').filter({ hasText: '檢驗醫學區段一' }).click();
+    await page.locator('.unit-card').filter({ hasText: 'B08 考古' }).click();
+    await modal.waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#quizActionCount').textContent(), '1 / 2 題');
+    await page.locator('#quizActionResumeBtn').click();
+    await page.locator('.quiz-container').waitFor({ state: 'visible' });
+    assert.ok((await page.locator('.quiz-title').textContent()).includes('非考古題'));
+    assert.equal(await page.locator('.progress-dot').count(), 2);
+
+    // Finish Q2 and return home
+    await page.locator('.option-button').first().click();
+    await page.locator('#confirm-btn').click();
+    await page.locator('#next-btn').click();
+    await page.locator('.results-container').waitFor({ state: 'visible' });
+    await page.locator('.results-actions .primary-button').click();
+    await page.locator('.start-screen').waitFor({ state: 'visible' });
+
+    const b08ProgressDone = await page.locator('.unit-card').filter({ hasText: 'B08 考古' }).locator('.bank-progress').textContent();
+    assert.equal(b08ProgressDone.trim(), '已完成', `Expected B08 card to show 已完成, got: ${b08ProgressDone}`);
+
     assert.deepEqual(errors, []);
-    console.log('Exam dedup browser test passed: modal display, checkbox toggle, count calculation, year range (B08 - B10), and quiz session execution.');
+    console.log('Exam dedup browser test passed: modal display, checkbox toggle, count calculation, year range (B08 - B10), progress tracking, resume, and completion.');
 } finally {
     await browser.close();
 }
