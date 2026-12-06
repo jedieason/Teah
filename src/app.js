@@ -1015,10 +1015,49 @@ function showEndScreen() {
     // Action Buttons
     const actionArea = document.createElement('div');
     actionArea.className = 'results-actions';
+    let reviewFlashcardsHandle = null;
+
+    // Reselect Quiz Button
+    const resetBtn = document.createElement('button');
+    resetBtn.className = 'primary-button';
+    resetBtn.innerHTML = `
+        <svg xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 -960 960 960" width="20" fill="currentColor">
+            <path d="M160-120v-480l320-240 320 240v480H520v-240h-80v240H160Z"/>
+        </svg>
+        <span>重新選題庫</span>
+    `;
+    resetBtn.querySelector('span').textContent = isMistakePracticeMode ? '返回錯題本' : '返回題庫';
+    resetBtn.addEventListener('click', () => {
+        reviewFlashcardsHandle?.abort();
+        const wasPractice = isMistakePracticeMode;
+        returnHome();
+        if (wasPractice) openMistakeView();
+    });
+    actionArea.appendChild(resetBtn);
+
+    // Download Record Button
+    const downloadBtn = document.createElement('button');
+    downloadBtn.className = 'secondary-button';
+    downloadBtn.id = 'downloadRecordBtn';
+    downloadBtn.innerHTML = `
+        <svg xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 -960 960 960" width="20" fill="currentColor">
+            <path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-280 200Zm-320 160q-33 0-56.5-23.5T80-240v-120h80v120h640v-120h80v120q0 33-23.5 56.5T800-160H160Z"/>
+        </svg>
+        <span>下載答題紀錄</span>
+    `;
+    downloadBtn.addEventListener('click', () => {
+        const record = buildQuizRecord(allQuestions, {
+            selectedJson: getBankTitle(selectedJson),
+            isMistakePracticeMode,
+            sessionKind
+        });
+        downloadQuizRecord(record);
+    });
+    actionArea.appendChild(downloadBtn);
 
     // Redo Wrong Button
     const redoBtn = document.createElement('button');
-    redoBtn.className = 'primary-button';
+    redoBtn.className = 'secondary-button';
     redoBtn.innerHTML = `
         <svg xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 -960 960 960" width="20" fill="currentColor">
             <path d="M480-160q-134 0-227-93t-93-227q0-134 93-227t227-93q69 0 132 28.5T720-690v-110h80v280H520v-80h168q-32-56-87.5-88T480-720q-100 0-170 70t-70 170q0 100 70 170t170 70q77 0 139-44t87-116h84q-28 106-114 173t-196 67Z"/>
@@ -1029,7 +1068,6 @@ function showEndScreen() {
     if (wrongList.length === 0) {
         redoBtn.hidden = true;
     }
-    let reviewFlashcardsHandle = null;
 
     redoBtn.addEventListener('click', () => {
         reviewFlashcardsHandle?.abort();
@@ -1084,44 +1122,6 @@ function showEndScreen() {
         saveProgress();
     });
     actionArea.appendChild(redoBtn);
-
-    // Download Record Button
-    const downloadBtn = document.createElement('button');
-    downloadBtn.className = 'secondary-button';
-    downloadBtn.id = 'downloadRecordBtn';
-    downloadBtn.innerHTML = `
-        <svg xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 -960 960 960" width="20" fill="currentColor">
-            <path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-280 200Zm-320 160q-33 0-56.5-23.5T80-240v-120h80v120h640v-120h80v120q0 33-23.5 56.5T800-160H160Z"/>
-        </svg>
-        <span>下載答題紀錄</span>
-    `;
-    downloadBtn.addEventListener('click', () => {
-        const record = buildQuizRecord(allQuestions, {
-            selectedJson: getBankTitle(selectedJson),
-            isMistakePracticeMode,
-            sessionKind
-        });
-        downloadQuizRecord(record);
-    });
-    actionArea.appendChild(downloadBtn);
-
-    // Reselect Quiz Button
-    const resetBtn = document.createElement('button');
-    resetBtn.className = wrongList.length ? 'secondary-button' : 'primary-button';
-    resetBtn.innerHTML = `
-        <svg xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 -960 960 960" width="20" fill="currentColor">
-            <path d="M160-120v-480l320-240 320 240v480H520v-240h-80v240H160Z"/>
-        </svg>
-        <span>重新選題庫</span>
-    `;
-    resetBtn.querySelector('span').textContent = isMistakePracticeMode ? '返回錯題本' : '返回題庫';
-    resetBtn.addEventListener('click', () => {
-        reviewFlashcardsHandle?.abort();
-        const wasPractice = isMistakePracticeMode;
-        returnHome();
-        if (wasPractice) openMistakeView();
-    });
-    actionArea.appendChild(resetBtn);
 
     container.appendChild(actionArea);
     endScreenDiv.appendChild(container);

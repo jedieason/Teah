@@ -224,6 +224,14 @@ try {
     await page.locator('#next-btn').click();
     await page.locator('.results-container').waitFor();
     assert.ok((await page.locator('.results-actions button').first().boundingBox()).height >= 48);
+    assert.deepEqual(
+        await page.locator('.results-actions button').evaluateAll(els => els.map(el => ({ text: el.textContent.trim(), className: el.className }))),
+        [
+            { text: '返回錯題本', className: 'primary-button' },
+            { text: '下載答題紀錄', className: 'secondary-button' },
+            { text: '重做錯題', className: 'secondary-button' }
+        ]
+    );
     assert.equal(await page.locator('.results-actions').getByText('製作 Flashcard').count(), 0);
     assert.equal(await page.locator('.results-container').getByText('觀念回顧').count(), 0);
     const downloadBtn = page.locator('#downloadRecordBtn');
