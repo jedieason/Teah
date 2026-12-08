@@ -1026,14 +1026,11 @@ function showEndScreen() {
         <svg xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 -960 960 960" width="20" fill="currentColor">
             <path d="M160-120v-480l320-240 320 240v480H520v-240h-80v240H160Z"/>
         </svg>
-        <span>重新選題庫</span>
+        <span>返回題庫</span>
     `;
-    resetBtn.querySelector('span').textContent = isMistakePracticeMode ? '返回錯題本' : '返回題庫';
     resetBtn.addEventListener('click', () => {
         reviewFlashcardsHandle?.abort();
-        const wasPractice = isMistakePracticeMode;
         returnHome();
-        if (wasPractice) openMistakeView();
     });
     actionArea.appendChild(resetBtn);
 

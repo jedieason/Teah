@@ -227,7 +227,7 @@ try {
     assert.deepEqual(
         await page.locator('.results-actions button').evaluateAll(els => els.map(el => ({ text: el.textContent.trim(), className: el.className }))),
         [
-            { text: '返回錯題本', className: 'primary-button' },
+            { text: '返回題庫', className: 'primary-button' },
             { text: '下載答題紀錄', className: 'secondary-button' },
             { text: '重做錯題', className: 'secondary-button' }
         ]
