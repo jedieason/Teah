@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { flattenMistakes, filterMistakes, canonicalQuestion, applyAttempt, preparePractice, getArchivedBankKeys, isArchivedMistake } from '../src/features/mistakes/model.js';
+import { flattenMistakes, filterMistakes, canonicalQuestion, applyAttempt, reconcileMistakeOnErrata, preparePractice, getArchivedBankKeys, isArchivedMistake } from '../src/features/mistakes/model.js';
 import { validateQuiz } from '../src/shared/content.js';
 
 test('legacy nested paths remain addressable without changing Firebase keys', () => {
@@ -171,4 +171,29 @@ test('getArchivedBankKeys prioritizes active catalog bank if name collision occu
 
     assert.ok(isArchivedMistake({ quizKey: '_Archive_微生物｜期中考' }, catalog));
     assert.ok(!isArchivedMistake({ quizKey: '微生物｜期中考' }, catalog));
+});
+
+test('reconcileMistakeOnErrata removes a single false mistake when errata makes the attempt correct', () => {
+    const m = applyAttempt(null, { question: 'Q', answer: 'D' }, { correct: false, now: 100, eventId: 's1_q1' });
+    const removed = reconcileMistakeOnErrata(m, { question: 'Q', answer: 'C' }, { sourcePath: 'unit', eventId: 's1_q1', becameCorrect: true });
+    assert.equal(removed, null);
+});
+
+test('reconcileMistakeOnErrata decrements count and preserves prior mistakes when errata reverses latest wrong attempt', () => {
+    let m = applyAttempt(null, { question: 'Q', answer: 'D' }, { correct: false, now: 100, eventId: 's0_q1' });
+    m = applyAttempt(m, { question: 'Q', answer: 'D' }, { correct: false, now: 200, eventId: 's1_q1' });
+    const updated = reconcileMistakeOnErrata(m, { question: 'Q', answer: 'C' }, { sourcePath: 'unit', eventId: 's1_q1', becameCorrect: true });
+    assert.equal(updated.count, 1);
+    assert.equal(updated.answer, 'C');
+    assert.equal(updated.lastResult, 'correct');
+    assert.deepEqual(updated.recentEvents, ['s0_q1']);
+});
+
+test('reconcileMistakeOnErrata updates snapshot without adding count when errata does not make attempt correct', () => {
+    const m = { question: 'Q', answer: 'B', count: 3, status: 'mastered', correctStreak: 2 };
+    const updated = reconcileMistakeOnErrata(m, { question: 'Q', answer: 'A' }, { sourcePath: 'unit', eventId: 's1_q1', becameCorrect: false });
+    assert.equal(updated.count, 3);
+    assert.equal(updated.answer, 'A');
+    assert.equal(updated.status, 'active');
+    assert.equal(updated.lastResult, 'corrected');
 });

@@ -134,6 +134,38 @@ export function applyAttempt(previous, snapshot, { correct, eventId, now }) {
     };
 }
 
+export function reconcileMistakeOnErrata(previous, snapshot, { sourcePath, eventId = null, becameCorrect = false } = {}) {
+    if (!previous) return null;
+    if (becameCorrect) {
+        const hadEvent = Boolean(eventId && (previous.recentEvents?.includes(eventId) || previous.processedEvents?.[eventId]));
+        const prevCount = Number(previous.count) || 0;
+        const nextCount = hadEvent ? Math.max(0, prevCount - 1) : (prevCount <= 1 ? 0 : prevCount - 1);
+        if (nextCount <= 0) return null;
+        const recentEvents = eventId && Array.isArray(previous.recentEvents)
+            ? previous.recentEvents.filter(id => id !== eventId)
+            : previous.recentEvents;
+        const processedEvents = previous.processedEvents ? { ...previous.processedEvents } : undefined;
+        if (eventId && processedEvents) delete processedEvents[eventId];
+        return {
+            ...previous,
+            ...snapshot,
+            sourcePath,
+            count: nextCount,
+            lastResult: 'correct',
+            ...(recentEvents ? { recentEvents } : {}),
+            ...(processedEvents ? { processedEvents } : {})
+        };
+    }
+    return {
+        ...previous,
+        ...snapshot,
+        sourcePath,
+        status: 'active',
+        correctStreak: 0,
+        lastResult: 'corrected'
+    };
+}
+
 export function preparePractice(m, original) {
     const snapshot = canonicalQuestion(m);
     const q = original ? { ...snapshot, ...original } : snapshot;

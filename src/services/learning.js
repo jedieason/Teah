@@ -54,6 +54,27 @@ export async function recordLearning(payload) {
     await enqueue('attempt', uid, payload);
     if (owner === uid) { learningState = applyLearningEvent(learningState, payload.event); await cacheState(uid); }
 }
+export async function correctLearningAttempt({ eventId, questionId, isCorrect, questionRevision }) {
+    const uid = auth.currentUser?.uid;
+    if (!uid || !eventId || !questionId) return;
+    await flushOutbox();
+    const saved = await runTransaction(ref(database, `learning/${uid}/attempts/${eventId}`), old => {
+        if (!old) return;
+        return { ...old, isCorrect, ...(questionRevision ? { questionRevision } : {}) };
+    }, { applyLocally: false });
+    const event = saved.snapshot.val();
+    if (!saved.committed || !event) return;
+    await runTransaction(ref(database, `learning/${uid}/reviews/${questionId}`), old => {
+        if (!old?.events?.[eventId]) return;
+        const events = { ...old.events, [eventId]: event };
+        const review = Object.values(events).sort((a, b) => a.submittedAt - b.submittedAt || a.eventId.localeCompare(b.eventId)).reduce(schedule, undefined);
+        return { ...review, events };
+    }, { applyLocally: false });
+    if (owner === uid) {
+        learningState = applyLearningEvent(learningState, event, { replace: true });
+        await cacheState(uid);
+    }
+}
 export async function savePreference(key, value) {
     const uid = auth.currentUser?.uid;
     if (!uid) throw new Error('請先登入。');

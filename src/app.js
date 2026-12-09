@@ -7,14 +7,14 @@ import { mountSidebar } from './shared/sidebar.js';
 import { mountFlashcard } from './features/flashcard/view.js';
 import { mountEditorial } from './features/learning/editorial.js';
 import { normalizeQuestion } from './features/learning/model.js';
-import { loadLearning, recordLearning, readBank } from './services/learning.js';
+import { loadLearning, recordLearning, correctLearningAttempt, readBank } from './services/learning.js';
 import { enqueue, flushOutbox, storage } from './services/outbox.js';
 import { mountLearningHub } from './features/learning/hub.js';
 import { mountReviewFlashcards } from './features/flashcard/review-flashcards.js';
 import { installDialogBehavior } from './shared/dialogs.js';
 import { readCatalog, writeBanks, validBankName, bankExists } from './services/catalog.js';
 import { database, auth, googleProvider, GoogleAuthProvider, ref, get, update, set, remove, runTransaction, signInWithPopup, signInWithRedirect, getRedirectResult, signInWithCredential, onAuthStateChanged, signOut } from './services/firebase.js';
-import { flattenMistakes, canonicalQuestion, applyAttempt, preparePractice, quizLabel } from './features/mistakes/model.js';
+import { flattenMistakes, canonicalQuestion, applyAttempt, reconcileMistakeOnErrata, preparePractice, quizLabel } from './features/mistakes/model.js';
 import { createNotebook } from './features/mistakes/notebook.js';
 import { markdown, getOrderedOptionEntries, normalizeQuestionOptions } from './shared/content.js';
 import { appendQuestionImage } from './shared/question-image.js';
@@ -3125,28 +3125,49 @@ async function saveErrataAnswer() {
         if (!result.committed) { showCustomAlert('題庫內容已變更，請重新載入後再勘誤。'); return; }
 
         // 3. Update local state
+        const wasAnswered = !!(target.isConfirmed || target.isAnswered);
+        const prevCorrect = target.isCorrect;
         target.answer = newAns;
         target.revision = result.snapshot.val().revision;
         if (sourcePath === selectedJson && questions?.[origIdx]?.question === target.question) questions[origIdx].answer = databaseAns;
 
-        // 4. Recalculate correctness if user has already answered this question
-        recalculateCorrectness(target);
+        // 4. Recalculate correctness and update UI immediately
+        const changedCorrectness = recalculateCorrectness(target);
+        const becameCorrect = wasAnswered && prevCorrect === false && target.isCorrect === true;
+
+        errataModal.style.display = 'none';
+        if (currentQuestion === target) renderQuestion(viewingIndex);
+
+        const qNorm = normalizeQuestion(structuredClone(target), sourcePath, target.originalIndex);
+        const eventId = `${sessionId}_${qNorm.questionId}`;
+        const key = target.mistakeQuizKey || getQuizStorageName(sourcePath);
+        const mistake = flattenMistakes(userMistakesCache).find(m => m.questionId === qNorm.questionId || (m.quizKey === key && m.question === target.question));
+        const mistakeKey = mistake?.quizKey || key;
+        const recordPath = target.mistakeRecordPath || mistake?.recordPath || qNorm.questionId;
+        const snapshot = canonicalQuestion(target);
+
+        if (mistake) {
+            const optimistic = reconcileMistakeOnErrata(mistake, snapshot, { sourcePath, eventId, becameCorrect });
+            cacheMistake(mistakeKey, recordPath, optimistic);
+        }
 
         showCustomAlert('已更新題庫答案。');
-        const key = target.mistakeQuizKey || getQuizStorageName(sourcePath);
-        const mistake = flattenMistakes(userMistakesCache).find(m => m.quizKey === key && m.question === target.question);
-        if (mistake && auth.currentUser) {
+
+        if (auth.currentUser && (mistake || changedCorrectness)) {
             try {
-                const record = await runTransaction(ref(database, `mistakes/${auth.currentUser.uid}/${key}/${mistake.recordPath}`), value => value ? {
-                    ...value, ...canonicalQuestion(target), sourcePath, status: 'active', correctStreak: 0, lastResult: 'corrected'
-                } : undefined, { applyLocally: false });
-                if (record.committed) cacheMistake(key, mistake.recordPath, record.snapshot.val());
+                await flushOutbox();
+                if (mistake || becameCorrect) {
+                    const record = await runTransaction(ref(database, `mistakes/${auth.currentUser.uid}/${mistakeKey}/${recordPath}`), value => {
+                        if (!value) return undefined;
+                        return reconcileMistakeOnErrata(value, snapshot, { sourcePath, eventId, becameCorrect });
+                    }, { applyLocally: false });
+                    if (record.committed) cacheMistake(mistakeKey, recordPath, record.snapshot.val());
+                }
+                if (changedCorrectness) {
+                    await correctLearningAttempt({ eventId, questionId: qNorm.questionId, isCorrect: target.isCorrect, questionRevision: target.revision });
+                }
             } catch (error) { showCustomAlert('題庫答案已更新，錯題紀錄尚未同步。'); }
         }
-        errataModal.style.display = 'none';
-
-        // 5. Re-render question to update UI classes & colors
-        if (currentQuestion === target) renderQuestion(viewingIndex);
     } catch (error) {
         console.error('儲存勘誤失敗:', error);
         showCustomAlert('儲存失敗，請確認您是否擁有該題庫的寫入權限。');
@@ -3154,15 +3175,16 @@ async function saveErrataAnswer() {
 }
 
 function recalculateCorrectness(q) {
-    if (!q.isConfirmed && !q.isAnswered) return;
+    if (!q.isConfirmed && !q.isAnswered) return false;
 
     const wasCorrect = q.isCorrect;
 
     if (q.isFillBlank) {
         const sentence = (q.userSelection || '').toLowerCase();
         const required = Array.isArray(q.answer) ? q.answer : [q.answer];
-        const allMatch = required.every(keyword => sentence.includes(keyword.toLowerCase()));
+        const allMatch = required.every(keyword => sentence.includes(String(keyword).toLowerCase()));
         q.isCorrect = allMatch;
+        if (wasCorrect !== q.isCorrect) delete q.aiGrade;
     } else if (q.isMultiSelect) {
         const userSel = q.userSelection || [];
         const isCompletelyCorrect = (userSel.length === q.answer.length) &&
@@ -3173,17 +3195,21 @@ function recalculateCorrectness(q) {
     }
 
     if (wasCorrect !== q.isCorrect) {
-        if (q.isCorrect) {
-            correct += 1;
-            wrong = Math.max(0, wrong - 1);
-        } else {
-            correct = Math.max(0, correct - 1);
-            wrong += 1;
+        if (sessionMode !== 'exam' || isTestCompleted) {
+            if (q.isCorrect) {
+                correct += 1;
+                wrong = Math.max(0, wrong - 1);
+            } else {
+                correct = Math.max(0, correct - 1);
+                wrong += 1;
+            }
+            document.getElementById('correct').innerText = correct;
+            document.getElementById('wrong').innerText = wrong;
         }
-        document.getElementById('correct').innerText = correct;
-        document.getElementById('wrong').innerText = wrong;
         saveProgress();
+        return true;
     }
+    return false;
 }
 
 async function openCollectionPage() {
@@ -3317,6 +3343,14 @@ function openMistakeView(quizName = null) {
     notebook.open(quizName);
 }
 function cacheMistake(quizKey, path, value) {
+    if (value == null) {
+        let target = userMistakesCache[quizKey];
+        if (!target) return;
+        const parts = path.split('/');
+        for (const part of parts.slice(0, -1)) { target = target?.[part]; if (!target) return; }
+        delete target[parts.at(-1)];
+        return;
+    }
     let target = userMistakesCache[quizKey] ||= {};
     const parts = path.split('/');
     for (const part of parts.slice(0, -1)) target = target[part] ||= {};

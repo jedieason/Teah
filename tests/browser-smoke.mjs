@@ -339,6 +339,20 @@ try {
     await page.locator('#errataSaveBtn').click();
     await page.waitForFunction(bank => window.__testDatabase[bank][0].answer === 'A' && window.__testDatabase.mistakes['test-user'][bank].old.answer === 'A', bank);
     assert.equal(await page.evaluate(bank => window.__testDatabase.mistakes['test-user'][bank].old.count, bank), 3);
+    // Immediate UI feedback: user had selected B, answer changed to A -> now marked wrong immediately without reload.
+    assert.equal(await page.locator('#correct').innerText(), '0');
+    assert.equal(await page.locator('#wrong').innerText(), '1');
+    assert.equal(await page.locator('.option-button[data-option="B"]').evaluate(el => el.classList.contains('incorrect')), true);
+    assert.equal(await page.locator('.option-button[data-option="A"]').evaluate(el => el.classList.contains('correct')), true);
+    // Changing the answer back to B (matching user's selection) immediately marks it correct without reload.
+    await page.locator('#errata-btn').click();
+    await page.locator('input[name="errataOption"][value="B"]').check();
+    await page.locator('#errataSaveBtn').click();
+    await page.waitForFunction(bank => window.__testDatabase[bank][0].answer === 'B', bank);
+    assert.equal(await page.locator('#correct').innerText(), '1');
+    assert.equal(await page.locator('#wrong').innerText(), '0');
+    assert.equal(await page.locator('.option-button[data-option="B"]').evaluate(el => el.classList.contains('correct') && !el.classList.contains('incorrect')), true);
+    assert.equal(await page.locator('.progress-dot').first().evaluate(el => el.classList.contains('correct') && !el.classList.contains('wrong')), true);
     await page.locator('.quiz-title').click();
     await page.getByRole('button', { name: '全部科目', exact: true }).click();
     await page.locator('.unit-card').filter({ hasText: '藥理' }).click();
@@ -361,6 +375,30 @@ try {
     await sidebar.waitFor({ state: 'hidden' });
     await page.setViewportSize({ width: 1280, height: 900 });
     await sidebar.waitFor({ state: 'visible' });
+
+    // Fresh wrong answer corrected via errata must immediately become correct and be removed from mistakes.
+    await page.evaluate(b => { delete window.__testDatabase.mistakes['test-user'][b]; }, bank2);
+    await page.locator('#homeMistakes').click();
+    await page.locator('#closeMistakeViewBtn').click();
+    await page.locator('.unit-card').first().click();
+    await page.locator('#quizActionRestartBtn').click();
+    await page.locator('.quiz-container').waitFor({ state: 'visible' });
+    await page.locator('.option-button[data-option="C"]').click();
+    await page.locator('#confirm-btn').click();
+    assert.equal(await page.locator('#correct').innerText(), '0');
+    assert.equal(await page.locator('#wrong').innerText(), '1');
+    await page.waitForFunction(b => Object.keys(window.__testDatabase.mistakes?.['test-user']?.[b] || {}).length === 1, bank2);
+    await page.locator('#errata-btn').click();
+    await page.locator('input[name="errataOption"][value="A"]').uncheck();
+    await page.locator('input[name="errataOption"][value="B"]').uncheck();
+    await page.locator('input[name="errataOption"][value="C"]').check();
+    await page.locator('#errataSaveBtn').click();
+    await page.waitForFunction(b => Object.keys(window.__testDatabase.mistakes?.['test-user']?.[b] || {}).length === 0, bank2);
+    assert.equal(await page.locator('#correct').innerText(), '1');
+    assert.equal(await page.locator('#wrong').innerText(), '0');
+    assert.equal(await page.locator('.option-button[data-option="C"]').evaluate(el => el.classList.contains('correct') && !el.classList.contains('incorrect')), true);
+    assert.equal(await page.locator('.progress-dot').first().evaluate(el => el.classList.contains('correct') && !el.classList.contains('wrong')), true);
+    await page.locator('.quiz-title').click();
     const home = page.locator('.start-screen');
     const resizer = page.locator('#sidebarResizer');
     await page.waitForFunction(() => !document.querySelector('.start-screen')?.classList.contains('sidebar-animating') && (document.querySelector('#sidebarResizer')?.getBoundingClientRect().width ?? 0) > 0);

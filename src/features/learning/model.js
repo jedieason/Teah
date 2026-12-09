@@ -24,9 +24,9 @@ export function schedule(previous, event) {
     return { streak, intervalDays, dueAt: event.submittedAt + intervalDays * DAY, lastAt: event.submittedAt,
         lastCorrect: event.isCorrect, attempts: (previous?.attempts || 0) + 1, sourcePath: event.sourcePath };
 }
-export function applyLearningEvent(state, event) {
+export function applyLearningEvent(state, event, { replace = false } = {}) {
     state ||= {};
-    if (state.attempts?.[event.eventId]) return state;
+    if (!replace && state.attempts?.[event.eventId]) return state;
     const attempts = { ...state.attempts, [event.eventId]: event };
     // Replay by event time so reconnect order cannot change scheduling.
     const history = Object.values(attempts).filter(e => e.questionId === event.questionId)
