@@ -1,4 +1,4 @@
-import { database, auth, ref, get, runTransaction } from './firebase.js';
+import { database, auth, ref, get, set, runTransaction } from './firebase.js';
 import { enqueue, installOutbox, flushOutbox, storage } from './outbox.js';
 import { applyLearningEvent, normalizeQuestion, schedule } from '../features/learning/model.js';
 import { applyAttempt } from '../features/mistakes/model.js';
@@ -58,18 +58,18 @@ export async function correctLearningAttempt({ eventId, questionId, isCorrect, q
     const uid = auth.currentUser?.uid;
     if (!uid || !eventId || !questionId) return;
     await flushOutbox();
-    const saved = await runTransaction(ref(database, `learning/${uid}/attempts/${eventId}`), old => {
-        if (!old) return;
-        return { ...old, isCorrect, ...(questionRevision ? { questionRevision } : {}) };
-    }, { applyLocally: false });
-    const event = saved.snapshot.val();
-    if (!saved.committed || !event) return;
-    await runTransaction(ref(database, `learning/${uid}/reviews/${questionId}`), old => {
-        if (!old?.events?.[eventId]) return;
-        const events = { ...old.events, [eventId]: event };
+    const attemptRef = ref(database, `learning/${uid}/attempts/${eventId}`);
+    const attemptSnap = await get(attemptRef);
+    if (!attemptSnap.exists()) return;
+    const event = { ...attemptSnap.val(), isCorrect, ...(questionRevision ? { questionRevision } : {}) };
+    await set(attemptRef, event);
+    const reviewRef = ref(database, `learning/${uid}/reviews/${questionId}`);
+    const reviewSnap = await get(reviewRef);
+    if (reviewSnap.exists() && reviewSnap.val()?.events?.[eventId]) {
+        const events = { ...reviewSnap.val().events, [eventId]: event };
         const review = Object.values(events).sort((a, b) => a.submittedAt - b.submittedAt || a.eventId.localeCompare(b.eventId)).reduce(schedule, undefined);
-        return { ...review, events };
-    }, { applyLocally: false });
+        await set(reviewRef, { ...review, events });
+    }
     if (owner === uid) {
         learningState = applyLearningEvent(learningState, event, { replace: true });
         await cacheState(uid);

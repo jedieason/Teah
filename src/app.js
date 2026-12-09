@@ -3157,11 +3157,13 @@ async function saveErrataAnswer() {
             try {
                 await flushOutbox();
                 if (mistake || becameCorrect) {
-                    const record = await runTransaction(ref(database, `mistakes/${auth.currentUser.uid}/${mistakeKey}/${recordPath}`), value => {
-                        if (!value) return undefined;
-                        return reconcileMistakeOnErrata(value, snapshot, { sourcePath, eventId, becameCorrect });
-                    }, { applyLocally: false });
-                    if (record.committed) cacheMistake(mistakeKey, recordPath, record.snapshot.val());
+                    const mistakeRef = ref(database, `mistakes/${auth.currentUser.uid}/${mistakeKey}/${recordPath}`);
+                    const snap = await get(mistakeRef);
+                    if (snap.exists()) {
+                        const nextVal = reconcileMistakeOnErrata(snap.val(), snapshot, { sourcePath, eventId, becameCorrect });
+                        await set(mistakeRef, nextVal);
+                        cacheMistake(mistakeKey, recordPath, nextVal);
+                    }
                 }
                 if (changedCorrectness) {
                     await correctLearningAttempt({ eventId, questionId: qNorm.questionId, isCorrect: target.isCorrect, questionRevision: target.revision });
