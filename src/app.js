@@ -3109,26 +3109,59 @@ async function saveErrataAnswer() {
         }
     }
 
-    if (origIdx === undefined || origIdx === -1) {
+    const sourcePath = target.sourcePath || selectedJson;
+    if (!sourcePath) {
         showCustomAlert('無法找到該題目在資料庫的索引！');
         return;
     }
-    target.originalIndex = origIdx;
 
     try {
-        // 2. Save to Firebase
-        const sourcePath = target.sourcePath || selectedJson;
-        const result = await runTransaction(ref(database, `${sourcePath}/${origIdx}`), value => {
-            if (!value || value.question !== target.question) return;
-            return { ...value, answer: databaseAns, revision: (value.revision || 1) + 1, history: { ...value.history, [value.revision || 1]: { answer: value.answer, explanation: value.explanation || '', revisedAt: Date.now() } } };
-        }, { applyLocally: false });
-        if (!result.committed) { showCustomAlert('題庫內容已變更，請重新載入後再勘誤。'); return; }
+        // 2. Locate and save to Firebase (avoid runTransaction(null) abort on uncached RTDB paths)
+        let questionRef = (origIdx !== undefined && origIdx !== -1) ? ref(database, `${sourcePath}/${origIdx}`) : null;
+        let currentSnap = questionRef ? await get(questionRef) : null;
+        let serverQuestion = currentSnap?.exists() ? currentSnap.val() : null;
+
+        if (!serverQuestion || serverQuestion.question !== target.question) {
+            const bankSnap = await get(ref(database, sourcePath));
+            const bankRows = bankSnap.exists() ? bankSnap.val() : null;
+            if (Array.isArray(bankRows)) {
+                const matchedIdx = target.questionId ? bankRows.findIndex(q => q?.questionId === target.questionId) : -1;
+                const resolvedIdx = matchedIdx >= 0 ? matchedIdx : bankRows.findIndex(q => q?.question === target.question);
+                if (resolvedIdx >= 0) {
+                    origIdx = resolvedIdx;
+                    questionRef = ref(database, `${sourcePath}/${origIdx}`);
+                    serverQuestion = bankRows[origIdx];
+                }
+            }
+        }
+
+        if (!serverQuestion || serverQuestion.question !== target.question || origIdx === undefined || origIdx === -1) {
+            showCustomAlert('題庫內容已變更，請重新載入後再勘誤。');
+            return;
+        }
+        target.originalIndex = origIdx;
+
+        const nextRevision = (serverQuestion.revision || 1) + 1;
+        const updatedQuestion = {
+            ...serverQuestion,
+            answer: databaseAns,
+            revision: nextRevision,
+            history: {
+                ...serverQuestion.history,
+                [serverQuestion.revision || 1]: {
+                    answer: serverQuestion.answer,
+                    explanation: serverQuestion.explanation || '',
+                    revisedAt: Date.now()
+                }
+            }
+        };
+        await set(questionRef, updatedQuestion);
 
         // 3. Update local state
         const wasAnswered = !!(target.isConfirmed || target.isAnswered);
         const prevCorrect = target.isCorrect;
         target.answer = newAns;
-        target.revision = result.snapshot.val().revision;
+        target.revision = nextRevision;
         if (sourcePath === selectedJson && questions?.[origIdx]?.question === target.question) questions[origIdx].answer = databaseAns;
 
         // 4. Recalculate correctness and update UI immediately
