@@ -427,7 +427,7 @@ export function mountFlashcard({ host, activate }) {
         button('Flashcards', studyModes, () => startFlash(), 'vocab-mode');
         button('Learn', studyModes, () => settings(), 'vocab-mode vocab-primary');
         const saved = study.sessions?.learn;
-        if (saved?.version === LEARN_VERSION && saved.deckRevision === deck.revision && saved.generation === projected.generation && !saved.completed) button('繼續 ' + activityName(saved), studyModes, () => { session = clone(saved); phase = 'learn'; render(); }, 'vocab-mode');
+        if (saved?.version === LEARN_VERSION && saved.deckRevision === deck.revision && saved.generation === projected.generation && !saved.completed) button('繼續 ' + activityName(saved), studyModes, () => { session = clone(saved); phase = 'learn'; message = ''; render(); }, 'vocab-mode');
         const controls = node('div', null, host, 'vocab-toolbar');
         const dir = select('進度方向', controls, [['term', '看解釋 → 答單字'], ['definition', '看單字 → 答解釋'], ['both', '正反向']], direction);
         dir.onchange = () => { direction = dir.value; render(); };
@@ -799,7 +799,7 @@ export function mountFlashcard({ host, activate }) {
         if (!restart && phase === 'learn' && flowKeys.every(key => JSON.stringify(next.options[key]) === JSON.stringify(session.options[key]))) {
             next = { ...clone(session), options: next.options };
         }
-        await persist(null, next); preferred = clone(next.options); session = next; phase = 'learn'; dialog.close(); render();
+        await persist(null, next); preferred = clone(next.options); session = next; phase = 'learn'; message = ''; dialog.close(); render();
     }
     function settings(full = phase === 'learn', initialOptions = null) {
         const options = initialOptions || learnOptions();
@@ -1455,7 +1455,7 @@ export function mountFlashcard({ host, activate }) {
             if (!cards.length) throw new Error('這個範圍沒有可練習的字卡。');
             flash = { id: id(), mode: 'flash', deckId: deck.id, deckRevision: deck.revision, options: settings, order: settings.shuffle ? shuffled(cards.map(c => c.id)) : cards.map(c => c.id), index: 0, ratings: {}, flipped: false, playing: false, completed: false, updatedAt: Date.now() };
         }
-        flash.playing = false; phase = 'flash'; await persist(null, flash); render();
+        flash.playing = false; phase = 'flash'; message = ''; await persist(null, flash); render();
     }
     async function changeFlashOptions(changes) {
         const options = { ...flash.options, ...changes };
