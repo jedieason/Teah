@@ -1109,14 +1109,16 @@ export function mountFlashcard({ host, activate }) {
                 if (!written) node('p', '你的答案', result, 'vocab-answer-label vocab-muted');
                 const response = node('div', null, result, `vocab-response ${feedback.correct ? 'is-correct' : 'is-wrong'}`);
                 const glyph = node('span', null, response, 'vocab-response-glyph'); glyph.setAttribute('aria-hidden', 'true'); glyph.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${studyIcons[feedback.correct ? 'check' : 'close']}</svg>`;
-                if (q.type === 'spell' && !feedback.correct) spellText(spellingFeedback(feedback.response, feedback.expected).response, response, 'vocab-incorrect-answer');
-                else if (feedback.correct && ['written', 'spell'].includes(q.type)) {
+                if (['written', 'spell'].includes(q.type) && !feedback.correct) {
+                    const diff = spellingFeedback(feedback.response, feedback.expected);
+                    if (diff.distance > 0) spellText(diff.response, response, 'vocab-incorrect-answer');
+                    else text(feedback.response, response, 'vocab-incorrect-answer');
+                } else if (feedback.correct && ['written', 'spell'].includes(q.type)) {
                     const closest = findClosestAnswer(feedback.response, answersFor(card, q.direction));
                     const diff = spellingFeedback(feedback.response, closest || feedback.expected);
                     if (diff.distance > 0) spellTextWarning(diff.response, response, 'vocab-correct-answer');
                     else text(feedback.response, response, 'vocab-correct-answer');
-                } else if (written) text(feedback.response, response, feedback.correct ? 'vocab-correct-answer' : 'vocab-incorrect-answer');
-                else text(feedback.response, response, feedback.correct ? 'vocab-correct-answer' : 'vocab-incorrect-answer');
+                } else text(feedback.response, response, feedback.correct ? 'vocab-correct-answer' : 'vocab-incorrect-answer');
             }
         } else if (q.type === 'truefalse') {
             text(q.statement, result, 'vocab-statement');
@@ -1153,7 +1155,13 @@ export function mountFlashcard({ host, activate }) {
                     else text(feedback.expected, expected, 'vocab-correct-answer');
                     icon('◖))', '朗讀答案', expected, () => speak(closest || feedback.expected, q.direction));
                 } else if (written) {
-                    text(feedback.expected, expected, 'vocab-correct-answer');
+                    if (!feedback.skipped && feedback.response) {
+                        const diff = spellingFeedback(feedback.response, feedback.expected);
+                        if (diff.distance > 0) spellText(diff.expected, expected, 'vocab-correct-answer');
+                        else text(feedback.expected, expected, 'vocab-correct-answer');
+                    } else {
+                        text(feedback.expected, expected, 'vocab-correct-answer');
+                    }
                 } else {
                     text(feedback.expected, expected, 'vocab-correct-answer');
                     icon('◖))', '朗讀答案', expected, () => speak(feedback.expected, q.direction));
