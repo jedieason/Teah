@@ -6,11 +6,7 @@ import { terminologyComparison } from './terminology.js';
 export { criticalConflict, exactKey };
 
 // NLI scores are evidence, not calibrated probabilities of answer correctness.
-export const GRADING_THRESHOLDS = {
-    relaxed: { entailment: 0.80, contradiction: 0.12 },
-    standard: { entailment: 0.90, contradiction: 0.06 },
-    rigorous: { entailment: 0.97, contradiction: 0.02 }
-};
+export const GRADING_THRESHOLD = { entailment: 0.85, contradiction: 0.10 };
 
 const words = value => plainText(value)
     .replace(/(?<=[\u4e00-\u9fa5])([與和及或、，；])(?=[\u4e00-\u9fa5])/gu, ' ')
@@ -24,7 +20,7 @@ export function lexicalFeatures(reference, candidate) {
 
 const verdict = (status, reason, extra = {}) => ({ status, correct: status === 'correct', reason, ...extra });
 
-export async function gradeEquivalence({ prompt = '', expected, aliases = [], response, grading = 'standard', onProgress, signal }, infer = inferEquivalence, terminology = terminologyComparison) {
+export async function gradeEquivalence({ prompt = '', expected, aliases = [], response, grading = 'smart', onProgress, signal }, infer = inferEquivalence, terminology = terminologyComparison) {
     const wait = promise => {
         if (!signal) return promise;
         signal.throwIfAborted();
@@ -39,7 +35,6 @@ export async function gradeEquivalence({ prompt = '', expected, aliases = [], re
     if (!responseKey) return verdict('incorrect', 'empty');
     const accepted = [...new Set([expected, ...aliases].filter(a => typeof a === 'string' && a.trim()))];
     if (accepted.some(a => exactKey(a) === responseKey && !criticalConflict(a, response))) return verdict('correct', 'exact');
-    if (level === 'exact') return verdict('incorrect', 'exact-mismatch');
 
     const expandedVariants = accepted.flatMap(a => expandParentheses(a));
     const inputVariants = expandParentheses(response);
@@ -58,9 +53,11 @@ export async function gradeEquivalence({ prompt = '', expected, aliases = [], re
         }
     }
 
+    if (level === 'exact') return verdict('incorrect', 'exact-mismatch');
+
     const safe = accepted.filter(a => !criticalConflict(a, response));
     if (!safe.length) return verdict('incorrect', 'critical-conflict');
-    const threshold = GRADING_THRESHOLDS[level] || GRADING_THRESHOLDS.standard;
+    const threshold = GRADING_THRESHOLD;
     let best = null, uncertain = safe.length > 16;
     try {
         for (const reference of safe.slice(0, 16)) {
@@ -72,10 +69,10 @@ export async function gradeEquivalence({ prompt = '', expected, aliases = [], re
             if (concept === 'same') return verdict('correct', 'same-concept', { discrepancy: plainText(response).trim() !== plainText(reference).trim(), bestExpected: reference });
             if (concept === 'different') continue;
 
-            if (!hasConflict && (level === 'relaxed' || level === 'standard')) {
+            if (!hasConflict) {
                 for (const exp of expandedVariants) {
                     for (const inp of inputVariants) {
-                        const approx = approximateMatch(exp, inp, level);
+                        const approx = approximateMatch(exp, inp, 'smart');
                         if (approx && approx.match) {
                             return verdict('correct', approx.reason, { discrepancy: true, bestExpected: exp });
                         }

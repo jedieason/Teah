@@ -66,7 +66,7 @@ try {
     await view.locator('.vocab-question-hint.success').waitFor(); await idle(); await view.getByRole('button', { name: '繼續', exact: true }).click({ force: true });
     await view.getByRole('heading', { name: '本次學習完成', exact: true }).waitFor();
     await view.getByRole('button', { name: '返回字卡集', exact: true }).click(); await view.getByRole('button', { name: 'Learn', exact: true }).click(); await expandLearnSettings();
-    await settings.getByLabel('這次學習的目標', { exact: true }).selectOption('master'); await settings.getByLabel('批改方式', { exact: true }).selectOption('relaxed');
+    await settings.getByLabel('這次學習的目標', { exact: true }).selectOption('master'); await settings.getByLabel('智慧辨識', { exact: true }).check();
     await settings.getByRole('button', { name: 'Write', exact: true }).click(); await idle();
     const answer = view.getByLabel('你的答案', { exact: true });
     await view.getByRole('button', { name: 'μ', exact: true }).click(); await idle(); assert.equal(await answer.inputValue(), 'μ');
@@ -105,7 +105,7 @@ try {
     await view.getByRole('button', { name: '繼續', exact: true }).click(); await idle();
     await view.getByLabel('你的答案', { exact: true }).waitFor();
     await view.getByRole('button', { name: '‹ Synonyms', exact: true }).click(); await view.getByRole('button', { name: 'Learn', exact: true }).click(); await expandLearnSettings();
-    await settings.getByLabel('練習範圍', { exact: true }).selectOption('all'); await settings.getByLabel('批改方式', { exact: true }).selectOption('exact');
+    await settings.getByLabel('練習範圍', { exact: true }).selectOption('all'); await settings.getByLabel('智慧辨識', { exact: true }).uncheck();
     await settings.getByRole('button', { name: '重設 Learn 進度', exact: true }).click(); await settings.getByRole('button', { name: '確認重設並開始', exact: true }).click();
     await idle(); await view.getByRole('button', { name: '設定', exact: true }).click(); await expandLearnSettings(); await settings.getByRole('button', { name: 'Spell', exact: true }).click();
     await view.getByRole('button', { name: '朗讀答案', exact: true }).waitFor();

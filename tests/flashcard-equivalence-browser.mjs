@@ -38,10 +38,9 @@ async function setup(level, score = .99, behaviour = 'score') {
     for (const input of await types.getByRole('checkbox').all()) await input.uncheck();
     await types.getByLabel('書寫／填空題', { exact: true }).check();
     await settings.locator('summary').filter({ hasText: '批改方式' }).click();
-    const grading = settings.getByLabel('批改方式', { exact: true });
-    assert.deepEqual(await grading.locator('option').allTextContents(), ['寬鬆', '標準', '嚴謹', '絕對相同']);
+    const smart = settings.getByLabel('智慧辨識', { exact: true });
     assert.equal(await settings.getByText(/Gemini/).count(), 0);
-    await grading.selectOption(level);
+    if (level === 'smart') await smart.check(); else await smart.uncheck();
     await settings.getByRole('button', { name: '開始 Learn', exact: true }).click();
     const idle = () => page.waitForFunction(() => document.getElementById('flashcardPage').getAttribute('aria-busy') !== 'true');
     await idle();
@@ -52,8 +51,8 @@ async function setup(level, score = .99, behaviour = 'score') {
 }
 
 try {
-    // MeSH handles terms before a model is loaded, including in rigorous mode.
-    let t = await setup('rigorous');
+    // MeSH handles terms before a model is loaded when smart grading is on.
+    let t = await setup('smart');
     await t.submit('heart attack'); await t.idle();
     await t.view.locator('.vocab-question-hint.success').waitFor();
     assert.equal(t.counts().modelLoads, 0);
@@ -65,8 +64,8 @@ try {
     await t.view.getByRole('button', { name: '我是錯的', exact: true }).click(); await t.idle();
     await t.view.locator('.vocab-question.is-wrong .vocab-question-hint').waitFor(); t.check(); await t.context.close();
 
-    for (const [level, correct] of [['relaxed', true], ['standard', false], ['rigorous', false]]) {
-        t = await setup(level, .85);
+    for (const [score, correct] of [[.90, true], [.75, false]]) {
+        t = await setup('smart', score);
         await t.submit('MI'); await t.idle();
         await t.view.locator(correct ? '.vocab-question-hint.success' : '.vocab-question-hint.error').waitFor();
         assert.equal(t.counts().modelLoads, 1); assert.equal(t.counts().geminiCalls, 0);
@@ -89,18 +88,18 @@ try {
     assert.equal(await t.view.locator('.vocab-response').count(), 0, 'any key confirms the original and continues');
     t.check(); await t.context.close();
 
-    t = await setup('standard', .99, 'offline');
+    t = await setup('smart', .99, 'offline');
     await t.submit('MI'); await t.idle();
     await t.view.getByText('無法確定，請核對正確答案', { exact: true }).waitFor();
-    await t.view.getByText('智慧判讀模型無法載入，請核對正確答案或切換為絕對相同。', { exact: true }).waitFor();
+    await t.view.getByText('智慧判讀模型無法載入，請核對正確答案或關閉智慧辨識。', { exact: true }).waitFor();
     assert.equal(t.counts().geminiCalls, 0); t.check(); await t.context.close();
 
-    t = await setup('standard', .99, 'wait');
+    t = await setup('smart', .99, 'wait');
     await t.submit('MI');
     await t.view.getByText('智慧判讀中…', { exact: true }).waitFor();
     assert.equal(await t.answer.isDisabled(), true);
     await t.view.getByRole('button', { name: '取消判讀', exact: true }).click(); await t.idle();
     await t.view.getByText('無法確定，請核對正確答案', { exact: true }).waitFor();
     assert.equal(await t.view.locator('.vocab-response').innerText(), 'MI'); t.check(); await t.context.close();
-    console.log('Four-level written grading passed: real MeSH concepts, semantic thresholds, exact normalization, manual correction, unavailable model, cancellation, no Gemini and mobile layout.');
+    console.log('Two-state smart grading passed: real MeSH concepts, semantic threshold, exact normalization, manual correction, unavailable model, cancellation, no Gemini and mobile layout.');
 } finally { await browser.close(); }

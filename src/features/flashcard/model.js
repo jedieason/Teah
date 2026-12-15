@@ -3,7 +3,7 @@ import { gradingLevel, gradingOptions } from './grading-options.js';
 export const MAX_CARDS = 2000;
 export const LEARN_VERSION = 3;
 export const RECOGNITION_WINDOW = 10;
-export const DEFAULT_OPTIONS = { activity: 'learn', direction: 'term', scope: 'all', shuffle: false, goal: 'master', types: ['choice', 'multi', 'written'], grading: 'standard', defaultLanguage: 'zh-TW', retype: false, audio: false, audioAnswer: false, audioSide: 'term', audioRate: 0.9, sound: true, chunkSize: 7, familiarity: 'new', practice: false, repeatMode: 'chunk' };
+export const DEFAULT_OPTIONS = { activity: 'learn', direction: 'term', scope: 'all', shuffle: false, goal: 'master', types: ['choice', 'multi', 'written'], grading: 'smart', defaultLanguage: 'zh-TW', retype: false, audio: false, audioAnswer: false, audioSide: 'term', audioRate: 0.9, sound: true, chunkSize: 7, familiarity: 'new', practice: false, repeatMode: 'chunk' };
 export const id = () => crypto.randomUUID();
 export const clone = value => JSON.parse(JSON.stringify(value));
 export const normalize = value => String(value ?? '').normalize('NFKC').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
@@ -229,9 +229,9 @@ export function isPunctuationOrPluralMatch(reference, candidate) {
     return false;
 }
 
-export function approximateMatch(reference, candidate, grading = 'standard') {
-    const level = grading === 'moderate' ? 'standard' : gradingLevel(grading);
-    if (level === 'exact' || level === 'rigorous' || level === 'strict') return null;
+export function approximateMatch(reference, candidate, grading = 'smart') {
+    const level = gradingLevel(grading);
+    if (level === 'exact') return null;
 
     const refNorm = normalize(plainText(reference));
     const candNorm = normalize(plainText(candidate));
@@ -289,66 +289,39 @@ export function approximateMatch(reference, candidate, grading = 'standard') {
     }
 
     const d = levenshteinDistance(a, b);
-    const maxLen = Math.max(a.length, b.length);
 
-    if (level === 'standard') {
-        if (mc && rw.length >= 4 && cw.length >= 4) {
-            const maxTokens = Math.max(rw.length, cw.length);
-            const ratio = mc.matches / maxTokens;
-            if (ratio >= 0.85 && mc.matches >= rw.length - 2 && mc.matches >= cw.length - 2) {
-                return { match: true, reason: 'token-overlap', discrepancy: true };
+    if (mc && rw.length >= 4 && cw.length >= 4) {
+        const maxTokens = Math.max(rw.length, cw.length);
+        const ratio = mc.matches / maxTokens;
+        if (ratio >= 0.85 && mc.matches >= rw.length - 2 && mc.matches >= cw.length - 2) {
+            return { match: true, reason: 'token-overlap', discrepancy: true };
+        }
+    }
+    if (a.length >= 4 && d === 1) {
+        return { match: true, reason: 'minor-typo', discrepancy: true };
+    }
+    if (a.length >= 8 && !/[\u4e00-\u9fa5]/.test(refKey) && d <= 2) {
+        return { match: true, reason: 'minor-typo', discrepancy: true };
+    }
+    if (Math.min(a.length, b.length) === 2 && Math.max(a.length, b.length) === 3 && d === 1) {
+        return { match: true, reason: 'minor-typo', discrepancy: true };
+    }
+    if (rw.length > 1 && rw.length === cw.length) {
+        let diffs = 0;
+        for (let i = 0; i < rw.length; i++) {
+            const sw1 = strip(rw[i]), sw2 = strip(cw[i]);
+            if (sw1 === sw2 || isPluralOrSingularMatch(sw1, sw2)) continue;
+            if (sw1.length >= 4 && levenshteinDistance(sw1, sw2) === 1) {
+                diffs++;
+            } else {
+                diffs = 999;
+                break;
             }
         }
-        if (a.length >= 4 && d === 1) {
+        if (diffs === 1) {
             return { match: true, reason: 'minor-typo', discrepancy: true };
         }
-        if (Math.min(a.length, b.length) === 2 && Math.max(a.length, b.length) === 3 && d === 1) {
-            return { match: true, reason: 'minor-typo', discrepancy: true };
-        }
-        if (rw.length > 1 && rw.length === cw.length) {
-            let diffs = 0;
-            for (let i = 0; i < rw.length; i++) {
-                const sw1 = strip(rw[i]), sw2 = strip(cw[i]);
-                if (sw1 === sw2 || isPluralOrSingularMatch(sw1, sw2)) continue;
-                if (sw1.length >= 4 && levenshteinDistance(sw1, sw2) === 1) {
-                    diffs++;
-                } else {
-                    diffs = 999;
-                    break;
-                }
-            }
-            if (diffs === 1) {
-                return { match: true, reason: 'minor-typo', discrepancy: true };
-            }
-        }
-        return null;
     }
-
-    if (level === 'relaxed') {
-        if (mc && rw.length >= 2 && cw.length >= 2) {
-            const ratio = mc.matches / Math.max(rw.length, cw.length);
-            if (ratio >= 0.70 || mc.matches / rw.length >= 0.70) {
-                return { match: true, reason: 'relaxed-tokens', discrepancy: true };
-            }
-        }
-        if (a.length >= 5 && d <= 2) {
-            return { match: true, reason: 'relaxed-spelling', discrepancy: true };
-        }
-        if (a.length >= 3 && d <= 1) {
-            return { match: true, reason: 'relaxed-spelling', discrepancy: true };
-        }
-        if (Math.min(a.length, b.length) === 2 && Math.max(a.length, b.length) === 3 && d === 1) {
-            return { match: true, reason: 'relaxed-spelling', discrepancy: true };
-        }
-        if (maxLen >= 5 && (1 - d / maxLen) >= 0.72) {
-            return { match: true, reason: 'relaxed-similarity', discrepancy: true };
-        }
-        if (/[\u4e00-\u9fa5]/.test(refKey) && refKey.length >= 3 && d === 1) {
-            return { match: true, reason: 'relaxed-cjk', discrepancy: true };
-        }
-        return null;
-    }
-
     return null;
 }
 
@@ -368,15 +341,15 @@ export function findClosestAnswer(input, answers) {
     return best;
 }
 
-export function gradeAnswer(input, answers, grading = 'strict') {
-    const level = grading === 'moderate' ? 'standard' : gradingLevel(grading);
+export function gradeAnswer(input, answers, grading = 'exact') {
+    const level = gradingLevel(grading);
     const inputVariants = expandParentheses(input);
     const allExpected = (answers || []).flatMap(expandParentheses);
 
     const inputKeys = inputVariants.map(answerKey).map(k => k.replace(/\s/g, '')).filter(Boolean);
     if (!inputKeys.length) return false;
 
-    if (level === 'exact' || (grading === 'strict' && level !== 'standard')) {
+    if (level === 'exact') {
         return inputKeys.some(key => allExpected.some(a => answerKey(a).replace(/\s/g, '') === key));
     }
 
@@ -386,7 +359,6 @@ export function gradeAnswer(input, answers, grading = 'strict') {
             const inpKey = answerKey(inp).replace(/\s/g, '');
             if (!expKey || !inpKey) continue;
             if (expKey === inpKey && !criticalConflict(exp, inp)) return true;
-            if (level === 'strict' || level === 'rigorous') continue;
             if (isPunctuationOrPluralMatch(exp, inp)) return true;
             const res = approximateMatch(exp, inp, level);
             if (res && res.match) return true;

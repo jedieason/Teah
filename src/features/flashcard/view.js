@@ -1,5 +1,5 @@
 import { gradeEquivalence } from './equivalence.js';
-import { GRADING_LEVELS, gradingOptions, gradingLevel } from './grading-options.js';
+import { gradingOptions, isSmartGrading } from './grading-options.js';
 import { resetEquivalence } from './equivalence-client.js';
 import { auth } from '../../services/firebase.js';
 import { DEFAULT_OPTIONS, LEARN_VERSION, MAX_CARDS, id, clone, normalize, parseImport, detectLanguage, FLASHCARD_IMPORT_PROMPT, shuffled, projectStudy, progressCounts, createSession, submitAnswer, overrideCorrect, advanceSession, continueRound, sessionProgress, roundDone, writingHint, writingSymbols, spellingFeedback, gradingFor, activityName, factKey, promptFor, answerFor, answersFor, gradeAnswer, findClosestAnswer, criticalConflict, approximateMatch, isPunctuationOrPluralMatch } from './model.js';
@@ -839,9 +839,9 @@ export function mountFlashcard({ host, activate }) {
         goal.onchange = updateRepeat;
         updateRepeat();
         const gradingBody = section('批改方式');
-        const grading = select('批改方式', gradingBody, GRADING_LEVELS, gradingLevel(options.grading));
-        const semanticNotice = node('p', '智慧判讀在此裝置執行；首次使用會下載詞彙資料，需要語意模型時另下載約 380 MB。', gradingBody, 'vocab-muted');
-        const updateNotice = () => { semanticNotice.hidden = grading.value === 'exact'; }; grading.onchange = updateNotice; updateNotice();
+        const smartGrading = check('智慧辨識', gradingBody, isSmartGrading(options.grading)); smartGrading.parentElement.classList.add('vocab-toggle');
+        const semanticNotice = node('p', '智慧辨識在此裝置執行；首次使用會下載詞彙資料，需要語意模型時另下載約 380 MB。', gradingBody, 'vocab-muted');
+        const updateNotice = () => { semanticNotice.hidden = !smartGrading.checked; }; smartGrading.onchange = updateNotice; updateNotice();
         const retype = check('答錯後重打正解', gradingBody, options.retype); retype.parentElement.classList.add('vocab-toggle');
         const audioBody = section('語音');
         const audioSide = select('播放音頻', audioBody, [['term', '單字'], ['definition', '解釋'], ['both', '單字與解釋']], options.audioSide || 'term');
@@ -852,7 +852,7 @@ export function mountFlashcard({ host, activate }) {
         const error = node('p', '', body, 'vocab-settings-error'); error.setAttribute('role', 'alert');
         function selected(activity = options.activity || 'learn') {
             const learnTypes = Object.keys(types).filter(k => types[k].checked);
-            return { ...options, activity, goal: goal.value, familiarity: familiarity.value, direction: dir.value, scope: scope.value, types: learnTypes, learnTypes, grading: grading.value, retype: retype.checked, shuffle: shuffle.checked, audio: audio.checked, audioAnswer: audioAnswer.checked, audioSide: audioSide.value, audioRate: Number(audioRate.value), sound: sound.checked, chunkSize: Number(chunk.value), repeatMode: repeatMode.value };
+            return { ...options, activity, goal: goal.value, familiarity: familiarity.value, direction: dir.value, scope: scope.value, types: learnTypes, learnTypes, grading: smartGrading.checked ? 'smart' : 'exact', retype: retype.checked, shuffle: shuffle.checked, audio: audio.checked, audioAnswer: audioAnswer.checked, audioSide: audioSide.value, audioRate: Number(audioRate.value), sound: sound.checked, chunkSize: Number(chunk.value), repeatMode: repeatMode.value };
         }
         async function begin(activity, restart = false) { try { await beginLearn(selected(activity), restart); } catch (e) { error.textContent = e.message; error.scrollIntoView({ block: 'nearest' }); } }
         button('Write', modes, () => begin('write'), 'vocab-link'); button('Spell', modes, () => begin('spell'), 'vocab-link');
@@ -878,10 +878,9 @@ export function mountFlashcard({ host, activate }) {
                 catch (e) { popover.querySelector('.vocab-settings-error').textContent = e.message; input.checked = options.types.includes(type); }
             });
         }
-        const grading = select('批改方式', group, GRADING_LEVELS, gradingLevel(options.grading));
-        grading.onchange = () => void action(async () => {
-            try { await update({ grading: grading.value }); }
-            catch (e) { popover.querySelector('.vocab-settings-error').textContent = e.message; }
+        const smartInput = toggle('智慧辨識', group, isSmartGrading(options.grading), async value => {
+            try { await update({ grading: value ? 'smart' : 'exact' }); }
+            catch (e) { popover.querySelector('.vocab-settings-error').textContent = e.message; smartInput.checked = isSmartGrading(options.grading); }
         });
         const repeatMode = select('二刷方式', group, [
             ['chunk', '做完第一輪就重複二刷'],
@@ -1160,7 +1159,7 @@ export function mountFlashcard({ host, activate }) {
                     icon('◖))', '朗讀答案', expected, () => speak(feedback.expected, q.direction));
                 }
             }
-            if (feedback.gradingReason === 'model-unavailable') node('p', '智慧判讀模型無法載入，請核對正確答案或切換為絕對相同。', result, 'vocab-muted');
+            if (feedback.gradingReason === 'model-unavailable') node('p', '智慧判讀模型無法載入，請核對正確答案或關閉智慧辨識。', result, 'vocab-muted');
             const footer = node('div', null, result, 'vocab-feedback');
             if (feedback.correct && feedback.requiresAcknowledgement && ['written', 'spell'].includes(q.type)) {
                 const override = button(written ? 'I was incorrect' : '我是錯的', written ? result : footer, async () => { const next = overrideCorrect(session, Date.now(), false); await persist(newEvent('override', { originalId: feedback.eventId, correct: false }), next); session = next; render(); }, 'vocab-link vocab-override'); override.setAttribute('aria-label', '我是錯的');
@@ -1198,7 +1197,7 @@ export function mountFlashcard({ host, activate }) {
                             const accepted = q.type === 'written' ? answersFor(card, q.direction) : [answerFor(card, q.direction)];
                             const closest = findClosestAnswer(correction.value, accepted);
                             const conflict = criticalConflict(closest, correction.value);
-                            if (!conflict && (gradeAnswer(correction.value, accepted, sessionGrading) || isPunctuationOrPluralMatch(closest, correction.value) || gradeAnswer(correction.value, accepted, 'standard'))) {
+                            if (!conflict && (gradeAnswer(correction.value, accepted, sessionGrading) || isPunctuationOrPluralMatch(closest, correction.value) || gradeAnswer(correction.value, accepted, 'smart'))) {
                                 correct = true;
                             } else if (q.type === 'written') {
                                 const activeSession = session, activeDeck = deck, activeOperation = operation;
@@ -1239,7 +1238,7 @@ export function mountFlashcard({ host, activate }) {
                                 check.textContent = '確認訂正';
                                 correct = judgement?.correct === true || (!conflict && isPunctuationOrPluralMatch(closest, correction.value));
                             } else {
-                                correct = !conflict && (gradeAnswer(correction.value, accepted, 'standard') || isPunctuationOrPluralMatch(closest, correction.value));
+                                correct = !conflict && (gradeAnswer(correction.value, accepted, 'smart') || isPunctuationOrPluralMatch(closest, correction.value));
                             }
                             if (!correct && !conflict && isPunctuationOrPluralMatch(closest, correction.value)) {
                                 correct = true;

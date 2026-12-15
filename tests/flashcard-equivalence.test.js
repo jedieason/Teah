@@ -2,45 +2,51 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gradeEquivalence, criticalConflict } from '../src/features/flashcard/equivalence.js';
-import { gradingLevel, gradingOptions, GRADING_LEVELS } from '../src/features/flashcard/grading-options.js';
+import { gradingLevel, gradingOptions, isSmartGrading, GRADING_LEVELS } from '../src/features/flashcard/grading-options.js';
 import { createSession, prepareDeck, submitAnswer, overrideCorrect, hydrateSession } from '../src/features/flashcard/model.js';
 import { nliScores } from '../src/features/flashcard/equivalence-worker.js';
 import { conceptIndex, compareConcepts } from '../src/features/flashcard/terminology.js';
 
 const scores = (entailment, contradiction = .001) => ({ forward: { entailment, contradiction }, backward: { entailment, contradiction } });
-const grade = (expected, response, grading = 'standard', infer = async () => scores(.99), extra = {}) => gradeEquivalence({ expected, response, grading, ...extra }, infer, async () => null);
+const grade = (expected, response, grading = 'smart', infer = async () => scores(.99), extra = {}) => gradeEquivalence({ expected, response, grading, ...extra }, infer, async () => null);
 
-test('four levels migrate former settings and remove the Gemini switch', () => {
-    assert.equal(GRADING_LEVELS.length, 4);
+test('two-state smart grading migrates legacy settings and removes the Gemini switch', () => {
+    assert.equal(GRADING_LEVELS.length, 2);
     assert.equal(gradingLevel('strict'), 'exact');
-    assert.equal(gradingLevel('moderate'), 'standard');
-    assert.equal(gradingLevel('auto'), 'standard');
-    assert.deepEqual(gradingOptions({ grading: 'relaxed', useGemini: true }), { grading: 'relaxed' });
+    assert.equal(gradingLevel('exact'), 'exact');
+    assert.equal(gradingLevel('off'), 'exact');
+    assert.equal(gradingLevel(false), 'exact');
+    assert.equal(gradingLevel('moderate'), 'smart');
+    assert.equal(gradingLevel('auto'), 'smart');
+    assert.equal(gradingLevel('relaxed'), 'smart');
+    assert.equal(gradingLevel('standard'), 'smart');
+    assert.equal(gradingLevel('rigorous'), 'smart');
+    assert.equal(gradingLevel('smart'), 'smart');
+    assert.equal(isSmartGrading('smart'), true);
+    assert.equal(isSmartGrading('exact'), false);
+    assert.deepEqual(gradingOptions({ grading: 'relaxed', useGemini: true }), { grading: 'smart' });
     const d = prepareDeck({ title: 'Test', cards: [{ term: 'car', definition: 'vehicle' }] });
     const s = createSession(d, {}, { grading: 'strict', useGemini: true });
     assert.equal(s.options.grading, 'exact'); assert.equal('useGemini' in s.options, false);
-    assert.equal(hydrateSession({ ...s, options: { ...s.options, grading: 'auto', useGemini: true } }).options.grading, 'standard');
+    assert.equal(hydrateSession({ ...s, options: { ...s.options, grading: 'auto', useGemini: true } }).options.grading, 'smart');
 });
 
-test('exact ignores formatting, case and spaces without invoking a model or omitting words', async () => {
+test('smart off (exact) ignores formatting, case, spaces and non-conflicting parentheticals without invoking a model', async () => {
     const never = () => { throw new Error('Exact must not run inference'); };
     assert.equal((await grade('**Myocardial Infarction**', 'ＭＹＯＣＡＲＤＩＡＬinfARction!', 'exact', never)).correct, true);
-    assert.equal((await grade('Intradermal (melanocytic) nevus', 'Intradermal nevus', 'exact', never)).correct, false);
-    assert.equal((await grade('car', 'automobile', 'exact', never)).correct, false);
-    assert.equal((await grade('car', 'automobile', 'exact', never, { aliases: ['automobile'] })).correct, true);
-    assert.equal((await grade('anything', '', 'relaxed', never)).reason, 'empty');
-});
-
-test('rigorous mode strips punctuation and allows omitting parenthesized content without requiring model inference', async () => {
-    const never = () => { throw new Error('Must not run inference for variant match'); };
-    assert.equal((await grade('Intradermal (melanocytic) nevus', 'Intradermal nevus', 'rigorous', never)).correct, true);
-    assert.equal((await grade('皮內痣（黑色素細胞痣）', '皮內痣', 'rigorous', never)).correct, true);
-    assert.equal((await grade('皮內痣（黑色素細胞痣）', '皮內痣。', 'rigorous', never)).correct, true);
-    assert.equal((await grade('皮內痣（黑色素細胞痣）', '皮內痣黑色素細胞痣', 'rigorous', never)).correct, true);
-    assert.equal((await grade('Type 1: Diabetes', 'Type 1 Diabetes', 'rigorous', never)).correct, true);
+    assert.equal((await grade('Cholangiocarcinoma (small duct type) - Liver', 'cholangiocarcinoma - liver', 'exact', never)).correct, true);
+    assert.equal((await grade('Cholangiocarcinoma (small duct type) - Liver', 'cholangiocarcinoma - liver', 'smart', never)).correct, true);
+    assert.equal((await grade('Intradermal (melanocytic) nevus', 'Intradermal nevus', 'exact', never)).correct, true);
+    assert.equal((await grade('皮內痣（黑色素細胞痣）', '皮內痣', 'exact', never)).correct, true);
+    assert.equal((await grade('皮內痣（黑色素細胞痣）', '皮內痣。', 'exact', never)).correct, true);
+    assert.equal((await grade('皮內痣（黑色素細胞痣）', '皮內痣黑色素細胞痣', 'exact', never)).correct, true);
+    assert.equal((await grade('Type 1: Diabetes', 'Type 1 Diabetes', 'exact', never)).correct, true);
     assert.equal((await grade('Type 1 - Diabetes', 'Type 1 Diabetes', 'exact', never)).correct, true);
     assert.equal((await grade('急性/慢性', '急性 慢性', 'exact', never)).correct, true);
     assert.equal((await grade('阿茲海默・帕金森', '阿茲海默 帕金森', 'exact', never)).correct, true);
+    assert.equal((await grade('car', 'automobile', 'exact', never)).correct, false);
+    assert.equal((await grade('car', 'automobile', 'exact', never, { aliases: ['automobile'] })).correct, true);
+    assert.equal((await grade('anything', '', 'smart', never)).reason, 'empty');
 });
 
 test('critical conflicts cannot be accepted even by a very confident model', async () => {
@@ -90,16 +96,14 @@ test('official MeSH concepts accept synonyms while distinguishing related concep
     assert.equal(calls, 1);
 });
 
-test('levels use both entailment directions and never accept spelling or morphology alone', async () => {
-    assert.equal((await grade('infarction', 'infarct', 'relaxed', async () => scores(.85))).correct, true);
-    assert.equal((await grade('infarction', 'infarct', 'standard', async () => scores(.85))).status, 'uncertain');
-    assert.equal((await grade('infarction', 'infarct', 'standard', async () => scores(.94))).correct, true);
-    assert.equal((await grade('infarction', 'infarct', 'rigorous', async () => scores(.94))).correct, false);
-    assert.equal((await grade('infarction', 'infarct', 'rigorous', async () => scores(.99))).correct, true);
-    assert.equal((await grade('thrombus', 'thrombi', 'relaxed', async () => scores(.1))).correct, true);
-    assert.equal((await grade('thrombus', 'thrombi', 'rigorous', async () => scores(.1))).correct, false);
-    assert.equal((await grade('infarction', 'ischemia', 'relaxed', async () => scores(.99, .6))).correct, false);
-    assert.equal((await grade('renal failure', 'failure', 'relaxed', async () => ({ ...scores(.99), backward: { entailment: .1, contradiction: .01 } }))).correct, false);
+test('smart mode uses both entailment directions and threshold', async () => {
+    assert.equal((await grade('infarction', 'infarct', 'smart', async () => scores(.85))).correct, true);
+    assert.equal((await grade('infarction', 'infarct', 'smart', async () => scores(.80))).status, 'uncertain');
+    assert.equal((await grade('infarction', 'infarct', 'smart', async () => scores(.94))).correct, true);
+    assert.equal((await grade('thrombus', 'thrombi', 'smart', async () => scores(.1))).correct, true);
+    assert.equal((await grade('thrombus', 'thrombi', 'exact', async () => scores(.99))).correct, false);
+    assert.equal((await grade('infarction', 'ischemia', 'smart', async () => scores(.99, .6))).correct, false);
+    assert.equal((await grade('renal failure', 'failure', 'smart', async () => ({ ...scores(.99), backward: { entailment: .1, contradiction: .01 } }))).correct, false);
 });
 
 test('context is sent to local inference; unavailable, oversized or invalid inference is uncertain', async () => {
@@ -151,40 +155,37 @@ test('NLI labels come from model config and logits are normalized stably', () =>
     assert.throws(() => nliScores([1, 2, 3], {}));
 });
 
-test('relaxed and standard modes accept singular/plural, minor typos and ignore punctuation/parentheses', async () => {
+test('smart mode accepts singular/plural, minor typos and ignores punctuation/parentheses', async () => {
     const never = () => { throw new Error('Approximate match should resolve without model'); };
     // Singular / Plural (s, es, ies, Latin plurals)
-    assert.equal((await grade('erythrocytes', 'erythrocyte', 'standard', never)).correct, true);
-    assert.equal((await grade('kidneys', 'kidney', 'standard', never)).correct, true);
-    assert.equal((await grade('kidney', 'kidneys', 'standard', never)).correct, true);
-    assert.equal((await grade('arteries', 'artery', 'standard', never)).correct, true);
-    assert.equal((await grade('artery', 'arteries', 'standard', never)).correct, true);
-    assert.equal((await grade('thrombus', 'thrombi', 'standard', never)).correct, true);
-    assert.equal((await grade('metastases', 'metastasis', 'standard', never)).correct, true);
+    assert.equal((await grade('erythrocytes', 'erythrocyte', 'smart', never)).correct, true);
+    assert.equal((await grade('kidneys', 'kidney', 'smart', never)).correct, true);
+    assert.equal((await grade('kidney', 'kidneys', 'smart', never)).correct, true);
+    assert.equal((await grade('arteries', 'artery', 'smart', never)).correct, true);
+    assert.equal((await grade('artery', 'arteries', 'smart', never)).correct, true);
+    assert.equal((await grade('thrombus', 'thrombi', 'smart', never)).correct, true);
+    assert.equal((await grade('metastases', 'metastasis', 'smart', never)).correct, true);
 
-    // Minor spelling typos in standard mode (edit distance 1)
-    assert.equal((await grade('hemorrhage', 'hemorrage', 'standard', never)).correct, true);
-    assert.equal((await grade('mitochondria', 'mitochondra', 'standard', never)).correct, true);
-
-    // Relaxed mode accepts edit distance 2 and word order
-    assert.equal((await grade('hemorrhage', 'hemorage', 'relaxed', never)).correct, true);
-    assert.equal((await grade('myocardial infarction', 'infarction myocardial', 'relaxed', never)).correct, true);
+    // Minor spelling typos in smart mode
+    assert.equal((await grade('hemorrhage', 'hemorrage', 'smart', never)).correct, true);
+    assert.equal((await grade('mitochondria', 'mitochondra', 'smart', never)).correct, true);
+    assert.equal((await grade('hemorrhage', 'hemorage', 'smart', never)).correct, true);
+    assert.equal((await grade('myocardial infarction', 'infarction myocardial', 'smart', never)).correct, true);
 
     // Punctuation and parentheses omission
-    assert.equal((await grade('Intradermal (melanocytic) nevus', 'Intradermal nevus.', 'standard', never)).correct, true);
-    assert.equal((await grade('皮內痣（黑色素細胞痣）', '皮內痣。', 'standard', never)).correct, true);
+    assert.equal((await grade('Intradermal (melanocytic) nevus', 'Intradermal nevus.', 'smart', never)).correct, true);
+    assert.equal((await grade('皮內痣（黑色素細胞痣）', '皮內痣。', 'smart', never)).correct, true);
 
-    // Conjunction and item reordering in standard and relaxed modes
+    // Conjunction and item reordering in smart mode
     const atheromaRef = 'Fibrous cap with smooth muscle cells and collagen\nNecrotic core with cholesterol clefts and foam cells\nMacrophages and lymphocytes';
     const atheromaCand = 'Fibrous cap with smooth muscle cells and collagen\nNecrotic core with foam cells and cholesterol clefts\nMacrophages and lymphocytes';
-    assert.equal((await grade(atheromaRef, atheromaCand, 'standard', never)).correct, true);
-    assert.equal((await grade(atheromaRef, atheromaCand, 'relaxed', never)).correct, true);
-    assert.equal((await grade('纖維帽（平滑肌細胞與膠原蛋白）', '纖維帽（膠原蛋白與平滑肌細胞）', 'standard', never)).correct, true);
+    assert.equal((await grade(atheromaRef, atheromaCand, 'smart', never)).correct, true);
+    assert.equal((await grade('纖維帽（平滑肌細胞與膠原蛋白）', '纖維帽（膠原蛋白與平滑肌細胞）', 'smart', never)).correct, true);
 
-    // Critical conflicts still strictly rejected even in relaxed mode
-    assert.equal((await grade('5 mg', '50 mg', 'relaxed', never)).correct, false);
-    assert.equal((await grade('良性腫瘤', '惡性腫瘤', 'relaxed', never)).correct, false);
-    assert.equal((await grade('CD4+', 'CD4-', 'relaxed', never)).correct, false);
+    // Critical conflicts still strictly rejected even in smart mode
+    assert.equal((await grade('5 mg', '50 mg', 'smart', never)).correct, false);
+    assert.equal((await grade('良性腫瘤', '惡性腫瘤', 'smart', never)).correct, false);
+    assert.equal((await grade('CD4+', 'CD4-', 'smart', never)).correct, false);
 });
 
 test('retyping criteria uses session grading and spelling diff identifies mismatch', async () => {
