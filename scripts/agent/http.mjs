@@ -25,7 +25,7 @@ export function createAgentServer(content, token) {
     if (typeof token !== 'string' || token.length < 32) throw new Error('TEAH_AGENT_TOKEN 需要至少 32 個字元的隨機字串。');
     const expected = digest(`Bearer ${token}`);
     const mutations = new Map([
-        ['/v1/banks/import', content.import], ['/v1/banks/edit', content.edit], ['/v1/banks/rename', content.rename], ['/v1/images', content.image]
+        ['/v1/banks/import', content.import], ['/v1/banks/edit', content.edit], ['/v1/banks/rename', content.rename], ['/v1/banks/split', content.split], ['/v1/images', content.image]
     ]);
     const server = createServer(async (request, response) => {
         const respond = (status, value) => {

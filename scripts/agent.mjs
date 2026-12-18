@@ -8,7 +8,7 @@ import { createAgentServer, listenOnLoopback } from './agent/http.mjs';
 
 const homeConfig = join(homedir(), '.config', 'teah', 'agent.env');
 const [command = 'help', ...args] = process.argv.slice(2);
-const operations = { import: '/v1/banks/import', edit: '/v1/banks/edit', rename: '/v1/banks/rename', image: '/v1/images' };
+const operations = { import: '/v1/banks/import', edit: '/v1/banks/edit', rename: '/v1/banks/rename', split: '/v1/banks/split', image: '/v1/images' };
 
 async function readInput(path, maxBytes) {
     const input = path === '-' ? process.stdin : createReadStream(path);
@@ -24,7 +24,7 @@ async function readInput(path, maxBytes) {
 
 async function run() {
     if (command === 'help') {
-        console.log('npm run --silent agent -- list | get <題庫鍵> | import|edit|rename <JSON 檔或 -> [--apply] | image <圖檔> [--apply]\n文件在 docs/agent-question-banks.md。');
+        console.log('npm run --silent agent -- list | get <題庫鍵> | import|edit|rename|split <JSON 檔或 -> [--apply] | image <圖檔> [--apply]\n文件在 docs/agent-question-banks.md。');
         return;
     }
     const [parameter, flag] = args;

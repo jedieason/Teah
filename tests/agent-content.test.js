@@ -128,3 +128,39 @@ test('uploads generate reusable paths and never overwrite different bytes', asyn
     assert.deepEqual(writes, [path]);
     await assert.rejects(agent.image({ ...image, contentType: 'image/webp', apply: true }), /格式不符/);
 });
+
+test('split partitions an existing bank while preserving questionIds, revisions and unrelated data', async () => {
+    const { agent, data, contents, writes } = fixture();
+    const { version: catalogVersion } = await agent.list();
+    const snapshot = await agent.get(key);
+    const [firstId, secondId] = snapshot.questions.map(q => q.questionId);
+    const request = {
+        key,
+        version: snapshot.version,
+        catalogVersion,
+        targets: [
+            { title: '生理學｜子單元一', questionIds: [firstId] },
+            { title: '生理學｜子單元二', questionIds: [secondId] }
+        ]
+    };
+    const preview = await agent.split(request);
+    assert.equal(preview.applied, false);
+    assert.deepEqual(preview.targets, [
+        { key: '生理學｜子單元一', count: 1, status: 'ready' },
+        { key: '生理學｜子單元二', count: 1, status: 'ready' }
+    ]);
+    assert.deepEqual(writes, []);
+    await assert.rejects(agent.split({ ...request, targets: [{ title: '生理學｜子單元一', questionIds: [firstId] }, { title: '生理學｜子單元二', questionIds: [firstId] }] }), /重複指派/);
+    await assert.rejects(agent.split({ ...request, targets: [{ title: '生理學｜子單元一', questionIds: [firstId] }] }), /至少需要 2 個/);
+    await assert.rejects(agent.split({ ...request, targets: [{ title: '其他', questionIds: [firstId] }, { title: '生理學｜子單元二', questionIds: [secondId] }] }), isConflict);
+    const applied = await agent.split({ ...request, apply: true });
+    assert.equal(applied.applied, true);
+    assert.deepEqual(writes, ['生理學｜子單元一', '生理學｜子單元二', 'quizCatalog', key]);
+    assert.equal(data.quizCatalog[key], undefined);
+    assert.equal(data[key], null);
+    assert.equal(data['生理學｜子單元一'][0].questionId, firstId);
+    assert.equal(data['生理學｜子單元二'][0].questionId, 'q_existing');
+    assert.equal(data['生理學｜子單元二'][0].revision, 4);
+    assert.deepEqual(data.progress, contents.progress);
+    assert.deepEqual(data.quizCatalog.其他, contents.quizCatalog.其他);
+});

@@ -294,6 +294,60 @@ export function createContentService(db, { now = Date.now } = {}) {
             }
             return { applied: apply, changes: updated.map(([key, title]) => ({ key, previousTitle: displayTitle(key, catalog), title })) };
         },
+        async split(body) {
+            checkKeys(body, ['apply', 'key', 'version', 'catalogVersion', 'targets'], '請求');
+            const apply = checkApply(body);
+            checkText(body.version, 'version', 200);
+            checkText(body.catalogVersion, 'catalogVersion', 200);
+            checkList(body.targets, 50, 'targets');
+            if (body.targets.length < 2) throw bad('targets 至少需要 2 個子題庫。');
+            const { value: catalog, version: catalogVersion } = await readCatalog();
+            if (catalogVersion !== body.catalogVersion) throw conflict('題庫目錄已更新，請重新取得目錄版本。');
+            const { value: rows, version } = await readBank(body.key);
+            if (version !== body.version) throw conflict('題庫已更新，請重新讀取和核對。');
+            const ids = rows.map((q, i) => normalizeQuestion(q, body.key, i).questionId);
+            if (new Set(ids).size !== ids.length) throw conflict('題庫包含重複的題目 ID。');
+            const rowById = new Map(ids.map((id, i) => [id, rows[i].questionId ? rows[i] : { ...rows[i], questionId: id }]));
+            const otherActiveTitles = new Set(banksIn(catalog).filter(k => k !== body.key && !archived(k)).map(k => displayTitle(k, catalog)));
+            const targetTitles = new Set();
+            const assigned = new Set();
+            const prepared = [];
+            for (const [index, target] of body.targets.entries()) {
+                const path = `targets[${index}]`;
+                checkKeys(target, ['title', 'questionIds'], path);
+                checkName(target.title, `${path}.title`, true);
+                if (target.title === body.key || targetTitles.has(target.title)) throw conflict(`拆分目標名稱重複或與原題庫相同：${target.title}`);
+                if (Object.hasOwn(catalog, target.title) || otherActiveTitles.has(target.title)) throw conflict(`已有同名題庫：${target.title}`);
+                targetTitles.add(target.title);
+                checkList(target.questionIds, 1000, `${path}.questionIds`);
+                const targetRows = target.questionIds.map((id, qIndex) => {
+                    checkText(id, `${path}.questionIds[${qIndex}]`, 200);
+                    if (!rowById.has(id) || assigned.has(id)) throw bad(`${path}.questionIds[${qIndex}] 不存在於原題庫或重複指派：${id}`);
+                    assigned.add(id);
+                    return rowById.get(id);
+                });
+                const { value, version: targetVersion } = await db.read(target.title);
+                if (value !== null && !isDeepStrictEqual(stored(value), stored(targetRows))) throw conflict(`題庫路徑已有資料：${target.title}`);
+                prepared.push({ title: target.title, rows: targetRows, version: targetVersion, staged: value !== null });
+            }
+            if (assigned.size !== rows.length) throw bad(`拆分未涵蓋原題庫所有題目（已指派 ${assigned.size} 題，原題庫 ${rows.length} 題）。`);
+            if (apply) {
+                const nextCatalog = { ...catalog };
+                delete nextCatalog[body.key];
+                for (const item of prepared) {
+                    if (!item.staged) await db.put(item.title, item.rows, item.version);
+                    nextCatalog[item.title] = { count: item.rows.length, storageKey: item.title };
+                }
+                delete nextCatalog.__empty;
+                await db.put('quizCatalog', nextCatalog, catalogVersion);
+                await db.put(body.key, null, version);
+            }
+            return {
+                applied: apply,
+                source: { key: body.key, count: rows.length },
+                targets: prepared.map(item => ({ key: item.title, count: item.rows.length, status: apply ? 'created' : 'ready' }))
+            };
+        },
         async image(body) {
             const { path, image, bytes } = imagePayload(body);
             const apply = checkApply(body);
