@@ -3478,7 +3478,8 @@ p {
 
     .confirm-button,
     .next-button,
-    .back-progress-button {
+    .back-progress-button,
+    .start-from-here-button {
         font-family: Arial, Helvetica, sans-serif;
         font-size: 20px;
     }
@@ -4141,6 +4142,49 @@ p {
     transform: translateX(-50%) translateY(0);
 }
 
+
+.unanswered-nav-actions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    margin-top: 20px;
+}
+
+.unanswered-nav-actions .back-progress-button {
+    margin-top: 0;
+    margin-left: auto;
+    align-self: center;
+}
+
+.start-from-here-button {
+    padding: 8.5px 22.5px;
+    font-size: 1rem;
+    background-color: #ffffff;
+    color: var(--primary, #0b57d0);
+    border: 1.5px solid var(--primary, #0b57d0);
+    border-radius: 20px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    position: relative;
+    overflow: hidden;
+    font-weight: 500;
+    letter-spacing: 0.2px;
+    outline: none;
+}
+
+.start-from-here-button:hover {
+    background-color: #f0f6ff;
+    transform: translateY(-1px);
+    box-shadow: 0 1px 3px 0 rgba(11, 87, 208, 0.2), 0 4px 8px 3px rgba(11, 87, 208, 0.08);
+}
+
+.start-from-here-button:active {
+    background-color: #e3eeff;
+    transform: translateY(0);
+    box-shadow: none;
+}
 
 .back-progress-button {
     margin-top: 20px;

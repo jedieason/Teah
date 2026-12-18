@@ -475,6 +475,8 @@ function renderQuestion(index) {
 
     const confirmBtn = document.getElementById('confirm-btn');
     const nextBtn = document.getElementById('next-btn');
+    const unansweredNavActions = document.getElementById('unanswered-nav-actions');
+    const startFromHereBtn = document.getElementById('start-from-here-btn');
     const backBtn = document.getElementById('back-progress-btn');
     const backBtnExpl = document.getElementById('back-progress-btn-expl');
 
@@ -631,6 +633,8 @@ function renderQuestion(index) {
     }
 
     if (index === currentIndex) {
+        if (unansweredNavActions) unansweredNavActions.style.display = 'none';
+        if (startFromHereBtn) startFromHereBtn.style.display = 'none';
         backBtn.style.display = 'none';
         backBtnExpl.style.display = 'none';
         acceptingAnswers = !q.isConfirmed;
@@ -646,7 +650,11 @@ function renderQuestion(index) {
             startTimer();
         }
     } else {
-        backBtn.style.display = q.isConfirmed ? 'none' : 'block';
+        const showUnansweredNav = !q.isConfirmed;
+        const showStartFromHere = !q.isConfirmed && !q.isAnswered;
+        if (unansweredNavActions) unansweredNavActions.style.display = showUnansweredNav ? 'flex' : 'none';
+        if (startFromHereBtn) startFromHereBtn.style.display = showStartFromHere ? 'block' : 'none';
+        backBtn.style.display = showUnansweredNav ? 'block' : 'none';
         backBtnExpl.style.display = q.isConfirmed ? 'block' : 'none';
         confirmBtn.style.display = 'none';
         nextBtn.style.display = 'none';
@@ -1216,6 +1224,22 @@ document.getElementById('restore').addEventListener('click', () => {
     }
     restoreProgress();
 });
+const startFromHereBtn = document.getElementById('start-from-here-btn');
+if (startFromHereBtn) {
+    startFromHereBtn.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        const targetQuestion = allQuestions[viewingIndex];
+        if (!targetQuestion || targetQuestion.isAnswered || targetQuestion.isConfirmed || viewingIndex === currentIndex || isGradingAnswer) {
+            return;
+        }
+        currentIndex = viewingIndex;
+        selectedOption = null;
+        selectedOptions = [];
+        questionStartedAt = Date.now();
+        renderQuestion(currentIndex);
+        saveProgress();
+    });
+}
 document.getElementById('back-progress-btn').addEventListener('click', () => {
     renderQuestion(currentIndex);
 });
