@@ -16,7 +16,7 @@ import { readCatalog, writeBanks, validBankName, bankExists } from './services/c
 import { database, auth, googleProvider, GoogleAuthProvider, ref, get, update, set, remove, runTransaction, signInWithPopup, signInWithRedirect, getRedirectResult, signInWithCredential, onAuthStateChanged, signOut } from './services/firebase.js';
 import { flattenMistakes, canonicalQuestion, applyAttempt, reconcileMistakeOnErrata, preparePractice, quizLabel } from './features/mistakes/model.js';
 import { createNotebook } from './features/mistakes/notebook.js';
-import { markdown, isTrueFalseOptions, getOrderedOptionEntries, normalizeQuestionOptions } from './shared/content.js';
+import { markdown, isQuestionImage, isTrueFalseOptions, getOrderedOptionEntries, normalizeQuestionOptions } from './shared/content.js';
 import { appendQuestionImage } from './shared/question-image.js';
 import { bankTitle } from './shared/banks.js';
 import { streamGemini } from './services/gemini-stream.js';
@@ -1099,6 +1099,7 @@ function showEndScreen() {
                 answer: q.answer,
                 explanation: q.explanation,
                 origin: q.origin || null,
+                ...(isQuestionImage(q.image) ? { image: { path: q.image.path, alt: q.image.alt } } : {}),
                 isFillBlank: q.isFillBlank,
                 isMultiSelect: q.isMultiSelect,
                 isAnswered: false,
