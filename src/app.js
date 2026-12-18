@@ -16,7 +16,7 @@ import { readCatalog, writeBanks, validBankName, bankExists } from './services/c
 import { database, auth, googleProvider, GoogleAuthProvider, ref, get, update, set, remove, runTransaction, signInWithPopup, signInWithRedirect, getRedirectResult, signInWithCredential, onAuthStateChanged, signOut } from './services/firebase.js';
 import { flattenMistakes, canonicalQuestion, applyAttempt, reconcileMistakeOnErrata, preparePractice, quizLabel } from './features/mistakes/model.js';
 import { createNotebook } from './features/mistakes/notebook.js';
-import { markdown, getOrderedOptionEntries, normalizeQuestionOptions } from './shared/content.js';
+import { markdown, isTrueFalseOptions, getOrderedOptionEntries, normalizeQuestionOptions } from './shared/content.js';
 import { appendQuestionImage } from './shared/question-image.js';
 import { bankTitle } from './shared/banks.js';
 import { streamGemini } from './services/gemini-stream.js';
@@ -30,7 +30,10 @@ import { isIosStandalone, isInAppBrowser, formatSignInErrorMessage, parseAuthHas
 import { buildQuizRecord, downloadQuizRecord, resolveQuizTitle } from './shared/quiz-record.js';
 const signInBtn = document.getElementById('signInBtn');
 const errataModal = document.getElementById('errataModal');
+const errataTypeSelector = document.getElementById('errataTypeSelector');
 const errataFormContainer = document.getElementById('errataFormContainer');
+const ERRATA_OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
+let errataState = null;
 // Restore preview elements
 const restoreBtn = document.getElementById('restore');
 if (restoreBtn) restoreBtn.style.display = 'none';
@@ -509,7 +512,7 @@ function renderQuestion(index) {
     if (q.isFillBlank) {
         optionsContainer.style.display = 'none';
         fillblankContainer.style.display = 'flex';
-        fillblankInput.value = q.userSelection || '';
+        fillblankInput.value = Array.isArray(q.userSelection) ? q.userSelection.join(', ') : (q.userSelection || '');
         fillblankInput.className = 'fillblank-input';
         fillblankInput.disabled = true;
 
@@ -571,7 +574,7 @@ function renderQuestion(index) {
 
             if (q.isConfirmed && revealAnswer) {
                 if (q.isMultiSelect) {
-                    const userSel = q.userSelection || [];
+                    const userSel = Array.isArray(q.userSelection) ? q.userSelection : (q.userSelection ? [q.userSelection] : []);
                     if (userSel.includes(key)) {
                         button.classList.add('selected');
                     }
@@ -1216,6 +1219,28 @@ const errataSaveBtn = document.getElementById('errataSaveBtn');
 if (errataSaveBtn) errataSaveBtn.addEventListener('click', saveErrataAnswer);
 if (errataModal) errataModal.addEventListener('click', (e) => {
     if (e.target === errataModal) errataModal.style.display = 'none';
+});
+if (errataTypeSelector) errataTypeSelector.addEventListener('click', (e) => {
+    const chip = e.target.closest('.errata-type-chip');
+    if (!chip || !errataState) return;
+    const nextType = chip.dataset.type;
+    if (!nextType || nextType === errataState.selectedType) return;
+    syncErrataStateFromDOM();
+    if (nextType === 'fillblank' && !errataState.fillBlankValue) {
+        const selectedKeys = errataState.selectedType === 'truefalse'
+            ? (errataState.trueFalseSelection ? [errataState.trueFalseSelection] : [])
+            : errataState.choiceSelection;
+        const sourceMap = errataState.selectedType === 'truefalse'
+            ? { T: 'True', F: 'False' }
+            : (errataState.hasOriginalChoiceOptions
+                ? errataState.originalChoiceOptions
+                : Object.fromEntries(errataState.editableOptions.map(o => [o.key, o.text])));
+        const texts = selectedKeys.map(k => sourceMap?.[k]).filter(v => typeof v === 'string' && v.trim());
+        if (texts.length > 0) errataState.fillBlankValue = texts.join(',');
+    }
+    errataState.selectedType = nextType;
+    updateErrataTypeSelectorUI();
+    renderErrataForm();
 });
 document.getElementById('restore').addEventListener('click', () => {
     if (!auth.currentUser) {
@@ -2999,6 +3024,206 @@ async function toggleStarCurrentQuestion() {
     finally { starBtn.disabled = false; }
 }
 
+function detectErrataQuestionType(q) {
+    if (q.isFillBlank || !q.options || Object.keys(q.options).length === 0) return 'fillblank';
+    if (isTrueFalseOptions(q.options)) return 'truefalse';
+    if (q.isMultiSelect || (Array.isArray(q.answer) && q.answer.length > 1)) return 'multi';
+    return 'single';
+}
+
+function updateErrataTypeSelectorUI() {
+    if (!errataTypeSelector || !errataState) return;
+    errataTypeSelector.querySelectorAll('.errata-type-chip').forEach(chip => {
+        const isActive = chip.dataset.type === errataState.selectedType;
+        chip.classList.toggle('active', isActive);
+        chip.setAttribute('aria-checked', String(isActive));
+    });
+}
+
+function syncErrataStateFromDOM() {
+    if (!errataState) return;
+    const type = errataState.selectedType;
+    if (type === 'fillblank') {
+        const input = document.getElementById('errataFillBlankInput');
+        if (input) errataState.fillBlankValue = input.value;
+    } else if (type === 'truefalse') {
+        const checked = errataFormContainer.querySelector('input[name="errataOption"]:checked');
+        errataState.trueFalseSelection = checked ? checked.value : '';
+    } else {
+        if (!errataState.hasOriginalChoiceOptions) {
+            const inputs = Array.from(errataFormContainer.querySelectorAll('.errata-option-text-input'));
+            if (inputs.length > 0) {
+                errataState.editableOptions = inputs.map((input, idx) => ({
+                    key: ERRATA_OPTION_LABELS[idx] || String(idx + 1),
+                    text: input.value
+                }));
+            }
+        }
+        const checked = Array.from(errataFormContainer.querySelectorAll('input[name="errataOption"]:checked'));
+        errataState.choiceSelection = checked.map(el => el.value);
+    }
+}
+
+function renderErrataChoiceList(entries, { isMulti, selectedValues, editable = false }) {
+    const list = document.createElement('div');
+    list.className = 'errata-options-list';
+    const selectedSet = new Set(isMulti ? selectedValues : (selectedValues.length ? [selectedValues[0]] : []));
+
+    entries.forEach(([key, value], idx) => {
+        const isSelected = selectedSet.has(key);
+        if (editable) {
+            const row = document.createElement('div');
+            row.className = 'errata-option-item is-editable';
+            if (isSelected) row.classList.add('selected');
+
+            const input = document.createElement('input');
+            input.type = isMulti ? 'checkbox' : 'radio';
+            input.name = 'errataOption';
+            input.value = key;
+            input.checked = isSelected;
+            input.setAttribute('aria-label', `選項 ${key}`);
+
+            const keySpan = document.createElement('span');
+            keySpan.className = 'errata-option-key';
+            keySpan.textContent = `${key}:`;
+
+            const textInput = document.createElement('input');
+            textInput.type = 'text';
+            textInput.className = 'errata-option-text-input';
+            textInput.dataset.key = key;
+            textInput.placeholder = `輸入選項 ${key} 內容`;
+            textInput.value = value || '';
+
+            input.addEventListener('change', () => {
+                if (isMulti) {
+                    row.classList.toggle('selected', input.checked);
+                } else if (input.checked) {
+                    list.querySelectorAll('.errata-option-item').forEach(item => item.classList.remove('selected'));
+                    row.classList.add('selected');
+                }
+            });
+
+            row.append(input, keySpan, textInput);
+
+            if (entries.length > 2) {
+                const removeBtn = document.createElement('button');
+                removeBtn.type = 'button';
+                removeBtn.className = 'errata-option-remove-btn';
+                removeBtn.setAttribute('aria-label', `移除選項 ${key}`);
+                removeBtn.textContent = '×';
+                removeBtn.addEventListener('click', () => {
+                    syncErrataStateFromDOM();
+                    const removedKey = errataState.editableOptions[idx]?.key;
+                    errataState.editableOptions.splice(idx, 1);
+                    errataState.editableOptions = errataState.editableOptions.map((opt, newIdx) => ({
+                        key: ERRATA_OPTION_LABELS[newIdx],
+                        text: opt.text
+                    }));
+                    errataState.choiceSelection = errataState.choiceSelection
+                        .filter(k => k !== removedKey)
+                        .map(k => {
+                            const oldIndex = ERRATA_OPTION_LABELS.indexOf(k);
+                            return oldIndex > idx ? ERRATA_OPTION_LABELS[oldIndex - 1] : k;
+                        })
+                        .filter(Boolean);
+                    renderErrataForm();
+                });
+                row.appendChild(removeBtn);
+            }
+
+            list.appendChild(row);
+        } else {
+            const label = document.createElement('label');
+            label.className = 'errata-option-item';
+            if (isSelected) label.classList.add('selected');
+
+            const input = document.createElement('input');
+            input.type = isMulti ? 'checkbox' : 'radio';
+            input.name = 'errataOption';
+            input.value = key;
+            input.checked = isSelected;
+
+            const span = document.createElement('span');
+            span.textContent = `${key}: ${value}`;
+
+            input.addEventListener('change', () => {
+                if (isMulti) {
+                    label.classList.toggle('selected', input.checked);
+                } else if (input.checked) {
+                    list.querySelectorAll('.errata-option-item').forEach(item => item.classList.remove('selected'));
+                    label.classList.add('selected');
+                }
+            });
+
+            label.append(input, span);
+            list.appendChild(label);
+        }
+    });
+
+    errataFormContainer.appendChild(list);
+
+    if (editable && entries.length < ERRATA_OPTION_LABELS.length) {
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'errata-add-option-btn';
+        addBtn.textContent = '+ 新增選項';
+        addBtn.addEventListener('click', () => {
+            syncErrataStateFromDOM();
+            const nextKey = ERRATA_OPTION_LABELS[errataState.editableOptions.length];
+            if (!nextKey) return;
+            errataState.editableOptions.push({ key: nextKey, text: '' });
+            renderErrataForm();
+        });
+        errataFormContainer.appendChild(addBtn);
+    }
+}
+
+function renderErrataForm() {
+    if (!errataState) return;
+    errataFormContainer.innerHTML = '';
+    const type = errataState.selectedType;
+
+    if (type === 'fillblank') {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'md3-input-wrapper';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.id = 'errataFillBlankInput';
+        input.className = 'md3-input';
+        input.placeholder = ' ';
+        input.value = errataState.fillBlankValue || '';
+        const label = document.createElement('label');
+        label.htmlFor = 'errataFillBlankInput';
+        label.className = 'md3-floating-label';
+        label.textContent = '正確答案關鍵字';
+        wrapper.append(input, label);
+        errataFormContainer.appendChild(wrapper);
+
+        const hint = document.createElement('p');
+        hint.style.cssText = 'font-size: 0.85rem; color: #5f6368; margin: 8px 0 0 0; line-height: 1.4;';
+        hint.innerHTML = '如果是多個關鍵字，請以半角逗號 (<code>,</code>) 分隔，系統將會比對使用者輸入是否包含這些關鍵字。';
+        errataFormContainer.appendChild(hint);
+    } else if (type === 'truefalse') {
+        renderErrataChoiceList(
+            [['T', 'True'], ['F', 'False']],
+            { isMulti: false, selectedValues: errataState.trueFalseSelection ? [errataState.trueFalseSelection] : [], editable: false }
+        );
+    } else {
+        const isMulti = type === 'multi';
+        if (errataState.hasOriginalChoiceOptions) {
+            renderErrataChoiceList(
+                getOrderedOptionEntries(errataState.originalChoiceOptions),
+                { isMulti, selectedValues: errataState.choiceSelection, editable: false }
+            );
+        } else {
+            renderErrataChoiceList(
+                errataState.editableOptions.map(opt => [opt.key, opt.text]),
+                { isMulti, selectedValues: errataState.choiceSelection, editable: true }
+            );
+        }
+    }
+}
+
 function openErrataModal() {
     if (errataBtn && typeof errataBtn.blur === 'function') errataBtn.blur();
     if (!currentQuestion || !currentQuestion.question) {
@@ -3006,119 +3231,114 @@ function openErrataModal() {
         return;
     }
 
-    // Clear and open
-    errataFormContainer.innerHTML = '';
-    errataModal.style.display = 'flex';
+    const initialType = detectErrataQuestionType(currentQuestion);
+    const hasOriginalChoiceOptions = !!(
+        currentQuestion.options &&
+        Object.keys(currentQuestion.options).length > 0 &&
+        !isTrueFalseOptions(currentQuestion.options)
+    );
+    const initialAnswers = Array.isArray(currentQuestion.answer)
+        ? currentQuestion.answer.map(String)
+        : (currentQuestion.answer != null && currentQuestion.answer !== '' ? [String(currentQuestion.answer)] : []);
 
-    if (currentQuestion.isFillBlank) {
-        const currentVal = Array.isArray(currentQuestion.answer)
-            ? currentQuestion.answer.join(',')
-            : (currentQuestion.answer || '');
-
-        const wrapper = document.createElement('div');
-        wrapper.className = 'md3-input-wrapper';
-        wrapper.innerHTML = `
-            <input type="text" id="errataFillBlankInput" class="md3-input" placeholder=" " value="${currentVal}">
-            <label for="errataFillBlankInput" class="md3-floating-label">正確答案關鍵字</label>
-        `;
-        errataFormContainer.appendChild(wrapper);
-
-        const hint = document.createElement('p');
-        hint.style.cssText = 'font-size: 0.85rem; color: #5f6368; margin: 8px 0 0 0; line-height: 1.4;';
-        hint.innerHTML = '如果是多個關鍵字，請以半角逗號 (<code>,</code>) 分隔，系統將會比對使用者輸入是否包含這些關鍵字。';
-        errataFormContainer.appendChild(hint);
-    } else if (currentQuestion.isMultiSelect) {
-        const list = document.createElement('div');
-        list.className = 'errata-options-list';
-        const currentAnsList = Array.isArray(currentQuestion.answer) ? currentQuestion.answer : [currentQuestion.answer];
-
-        getOrderedOptionEntries(currentQuestion.options).forEach(([key, value]) => {
-            const label = document.createElement('label');
-            label.className = 'errata-option-item';
-            if (currentAnsList.includes(key)) {
-                label.classList.add('selected');
-            }
-            label.innerHTML = `
-                <input type="checkbox" name="errataOption" value="${key}" ${currentAnsList.includes(key) ? 'checked' : ''}>
-                <span>${key}: ${value}</span>
-            `;
-
-            const checkbox = label.querySelector('input');
-            checkbox.addEventListener('change', () => {
-                if (checkbox.checked) {
-                    label.classList.add('selected');
-                } else {
-                    label.classList.remove('selected');
-                }
-            });
-            list.appendChild(label);
-        });
-        errataFormContainer.appendChild(list);
-    } else {
-        const list = document.createElement('div');
-        list.className = 'errata-options-list';
-        const currentAns = currentQuestion.answer;
-
-        getOrderedOptionEntries(currentQuestion.options).forEach(([key, value]) => {
-            const label = document.createElement('label');
-            label.className = 'errata-option-item';
-            if (currentAns === key) {
-                label.classList.add('selected');
-            }
-            label.innerHTML = `
-                <input type="radio" name="errataOption" value="${key}" ${currentAns === key ? 'checked' : ''}>
-                <span>${key}: ${value}</span>
-            `;
-
-            const radio = label.querySelector('input');
-            radio.addEventListener('change', () => {
-                if (radio.checked) {
-                    list.querySelectorAll('.errata-option-item').forEach(item => item.classList.remove('selected'));
-                    label.classList.add('selected');
-                }
-            });
-            list.appendChild(label);
-        });
-        errataFormContainer.appendChild(list);
+    let initialTF = '';
+    if (initialType === 'truefalse') {
+        initialTF = initialAnswers[0] || '';
+    } else if (initialAnswers.length === 1) {
+        const upper = initialAnswers[0].trim().toUpperCase();
+        if (upper === 'T' || upper === 'TRUE' || upper === 'O') initialTF = 'T';
+        else if (upper === 'F' || upper === 'FALSE' || upper === 'X') initialTF = 'F';
     }
+
+    errataState = {
+        initialType,
+        selectedType: initialType,
+        hasOriginalChoiceOptions,
+        originalChoiceOptions: hasOriginalChoiceOptions
+            ? Object.fromEntries(getOrderedOptionEntries(currentQuestion.options))
+            : null,
+        editableOptions: [
+            { key: 'A', text: '' },
+            { key: 'B', text: '' },
+            { key: 'C', text: '' },
+            { key: 'D', text: '' }
+        ],
+        choiceSelection: hasOriginalChoiceOptions ? initialAnswers : [],
+        trueFalseSelection: initialTF,
+        fillBlankValue: initialType === 'fillblank' ? initialAnswers.join(',') : ''
+    };
+
+    errataModal.style.display = 'flex';
+    updateErrataTypeSelectorUI();
+    renderErrataForm();
 }
 
 async function saveErrataAnswer() {
     const target = currentQuestion;
-    if (!target) return;
+    if (!target || !errataState) return;
+
+    syncErrataStateFromDOM();
+    const selectedType = errataState.selectedType;
+    const isReplacingOptions =
+        (selectedType === 'truefalse' && errataState.initialType !== 'truefalse') ||
+        ((selectedType === 'single' || selectedType === 'multi') && !errataState.hasOriginalChoiceOptions);
 
     let newAns;
+    let newOptions = null;
+    let databaseOptions = null;
 
-    if (target.isFillBlank) {
-        const inputVal = document.getElementById('errataFillBlankInput').value.trim();
+    if (selectedType === 'fillblank') {
+        const inputVal = (errataState.fillBlankValue || '').trim();
         if (!inputVal) {
             showCustomAlert('答案關鍵字不能為空！');
             return;
         }
-        if (inputVal.includes(',')) {
-            newAns = inputVal.split(',').map(s => s.trim()).filter(Boolean);
-        } else {
-            newAns = inputVal;
-        }
-    } else if (target.isMultiSelect) {
-        const checked = Array.from(errataFormContainer.querySelectorAll('input[name="errataOption"]:checked'));
-        if (checked.length === 0) {
-            showCustomAlert('請至少選擇一個選項！');
-            return;
-        }
-        newAns = checked.map(el => el.value);
-    } else {
-        const checked = errataFormContainer.querySelector('input[name="errataOption"]:checked');
-        if (!checked) {
+        newAns = inputVal.includes(',')
+            ? inputVal.split(',').map(s => s.trim()).filter(Boolean)
+            : inputVal;
+    } else if (selectedType === 'truefalse') {
+        if (!errataState.trueFalseSelection) {
             showCustomAlert('請選擇一個選項！');
             return;
         }
-        newAns = checked.value;
+        newAns = errataState.trueFalseSelection;
+        newOptions = { T: 'True', F: 'False' };
+        databaseOptions = { T: 'True', F: 'False' };
+    } else if (selectedType === 'multi') {
+        if (!errataState.hasOriginalChoiceOptions) {
+            const trimmed = errataState.editableOptions.map(opt => ({ key: opt.key, text: opt.text.trim() }));
+            if (trimmed.length < 2 || trimmed.some(opt => !opt.text)) {
+                showCustomAlert('請填寫所有選項內容（至少兩個選項）！');
+                return;
+            }
+            newOptions = Object.fromEntries(trimmed.map(opt => [opt.key, opt.text]));
+            databaseOptions = { ...newOptions };
+        }
+        if (errataState.choiceSelection.length === 0) {
+            showCustomAlert('請至少選擇一個選項！');
+            return;
+        }
+        newAns = [...errataState.choiceSelection];
+    } else {
+        if (!errataState.hasOriginalChoiceOptions) {
+            const trimmed = errataState.editableOptions.map(opt => ({ key: opt.key, text: opt.text.trim() }));
+            if (trimmed.length < 2 || trimmed.some(opt => !opt.text)) {
+                showCustomAlert('請填寫所有選項內容（至少兩個選項）！');
+                return;
+            }
+            newOptions = Object.fromEntries(trimmed.map(opt => [opt.key, opt.text]));
+            databaseOptions = { ...newOptions };
+        }
+        if (errataState.choiceSelection.length === 0) {
+            showCustomAlert('請選擇一個選項！');
+            return;
+        }
+        newAns = errataState.choiceSelection[0];
     }
 
-    // 1. Map new standard answers back to database format if reverseLabelMapping exists
+    // 1. Map new standard answers back to database format if keeping existing shuffled options
     let databaseAns = newAns;
-    if (target.reverseLabelMapping) {
+    if (selectedType !== 'fillblank' && !isReplacingOptions && target.reverseLabelMapping) {
         if (Array.isArray(newAns)) {
             databaseAns = newAns.map(val => target.reverseLabelMapping[val] || val);
         } else {
@@ -3166,31 +3386,61 @@ async function saveErrataAnswer() {
         target.originalIndex = origIdx;
 
         const nextRevision = (serverQuestion.revision || 1) + 1;
+        const historyEntry = {
+            answer: serverQuestion.answer,
+            explanation: serverQuestion.explanation || '',
+            revisedAt: Date.now()
+        };
+        if (serverQuestion.options !== undefined) {
+            historyEntry.options = serverQuestion.options;
+        }
         const updatedQuestion = {
             ...serverQuestion,
             answer: databaseAns,
             revision: nextRevision,
             history: {
                 ...serverQuestion.history,
-                [serverQuestion.revision || 1]: {
-                    answer: serverQuestion.answer,
-                    explanation: serverQuestion.explanation || '',
-                    revisedAt: Date.now()
-                }
+                [serverQuestion.revision || 1]: historyEntry
             }
         };
+        if (selectedType === 'fillblank') {
+            delete updatedQuestion.options;
+        } else if (databaseOptions) {
+            updatedQuestion.options = normalizeQuestionOptions(databaseOptions);
+        }
         await set(questionRef, updatedQuestion);
 
         // 3. Update local state
         const wasAnswered = !!(target.isConfirmed || target.isAnswered);
         const prevCorrect = target.isCorrect;
+        target.isFillBlank = selectedType === 'fillblank';
+        target.isMultiSelect = selectedType === 'multi';
         target.answer = newAns;
         target.revision = nextRevision;
-        if (sourcePath === selectedJson && questions?.[origIdx]?.question === target.question) questions[origIdx].answer = databaseAns;
+
+        if (selectedType === 'fillblank') {
+            delete target.options;
+            delete target.reverseLabelMapping;
+        } else if (newOptions) {
+            target.options = normalizeQuestionOptions(newOptions);
+            target.reverseLabelMapping = Object.fromEntries(Object.keys(target.options).map(k => [k, k]));
+        }
+
+        if (sourcePath === selectedJson && questions?.[origIdx]?.question === target.question) {
+            questions[origIdx].answer = databaseAns;
+            if (selectedType === 'fillblank') {
+                delete questions[origIdx].options;
+            } else if (databaseOptions) {
+                questions[origIdx].options = normalizeQuestionOptions(databaseOptions);
+            }
+        }
 
         // 4. Recalculate correctness and update UI immediately
         const changedCorrectness = recalculateCorrectness(target);
         const becameCorrect = wasAnswered && prevCorrect === false && target.isCorrect === true;
+        if (!changedCorrectness && errataState.initialType !== selectedType) {
+            saveProgress();
+        }
 
         errataModal.style.display = 'none';
         if (currentQuestion === target) renderQuestion(viewingIndex);
@@ -3239,18 +3489,22 @@ function recalculateCorrectness(q) {
     const wasCorrect = q.isCorrect;
 
     if (q.isFillBlank) {
-        const sentence = (q.userSelection || '').toLowerCase();
+        const sentence = (Array.isArray(q.userSelection) ? q.userSelection.join(',') : String(q.userSelection || '')).toLowerCase();
         const required = Array.isArray(q.answer) ? q.answer : [q.answer];
         const allMatch = required.every(keyword => sentence.includes(String(keyword).toLowerCase()));
         q.isCorrect = allMatch;
         if (wasCorrect !== q.isCorrect) delete q.aiGrade;
     } else if (q.isMultiSelect) {
-        const userSel = q.userSelection || [];
-        const isCompletelyCorrect = (userSel.length === q.answer.length) &&
-            q.answer.every(opt => userSel.includes(opt));
+        const userSel = Array.isArray(q.userSelection) ? q.userSelection : (q.userSelection ? [q.userSelection] : []);
+        const ansList = Array.isArray(q.answer) ? q.answer : (q.answer ? [q.answer] : []);
+        const isCompletelyCorrect = (userSel.length === ansList.length) &&
+            ansList.every(opt => userSel.includes(opt));
         q.isCorrect = isCompletelyCorrect;
     } else {
-        q.isCorrect = q.userSelection === q.answer;
+        const userSel = Array.isArray(q.userSelection)
+            ? (q.userSelection.length === 1 ? q.userSelection[0] : null)
+            : q.userSelection;
+        q.isCorrect = userSel === q.answer;
     }
 
     if (wasCorrect !== q.isCorrect) {

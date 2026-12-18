@@ -4228,6 +4228,53 @@ p {
 
 
 /* Errata Option Editor Styles */
+.errata-type-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.errata-section-label {
+    font-size: 0.9rem;
+    color: #5f6368;
+    margin: 0;
+}
+
+.errata-answer-label {
+    margin: 4px 0 -8px 0;
+}
+
+.errata-type-selector {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.errata-type-chip {
+    padding: 8px 10px;
+    border: 1.5px solid #dadce0;
+    border-radius: 12px;
+    background-color: #ffffff;
+    color: #3c4043;
+    font-size: 0.9rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    text-align: center;
+}
+
+.errata-type-chip:hover {
+    background-color: #f8f9fa;
+    border-color: #bdc1c6;
+}
+
+.errata-type-chip.active {
+    background-color: #e8f0fe;
+    border-color: #1a73e8;
+    color: #1a73e8;
+    font-weight: 600;
+}
+
 .errata-options-list {
     display: flex;
     flex-direction: column;
@@ -4250,6 +4297,75 @@ p {
     background-color: #fff;
     color: #3c4043;
     font-weight: 500;
+}
+
+.errata-option-item.is-editable {
+    padding: 10px 12px;
+    gap: 10px;
+    cursor: default;
+}
+
+.errata-option-key {
+    font-weight: 600;
+    min-width: 22px;
+    color: #3c4043;
+    flex-shrink: 0;
+}
+
+.errata-option-text-input {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid #dadce0;
+    border-radius: 8px;
+    font-size: 0.92rem;
+    color: #202124;
+    background-color: #ffffff;
+    outline: none;
+    transition: border-color 0.2s ease;
+}
+
+.errata-option-text-input:focus {
+    border-color: #1a73e8;
+}
+
+.errata-option-remove-btn {
+    border: none;
+    background: transparent;
+    color: #5f6368;
+    font-size: 1.15rem;
+    line-height: 1;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.errata-option-remove-btn:hover {
+    background-color: rgba(60, 64, 67, 0.08);
+    color: #202124;
+}
+
+.errata-add-option-btn {
+    margin-top: 10px;
+    padding: 8px 14px;
+    border: 1.5px dashed #1a73e8;
+    border-radius: 12px;
+    background-color: #ffffff;
+    color: #1a73e8;
+    font-size: 0.9rem;
+    font-weight: 500;
+    cursor: pointer;
+    width: 100%;
+    transition: background-color 0.2s ease;
+}
+
+.errata-add-option-btn:hover {
+    background-color: #f0f6ff;
 }
 
 .errata-option-item:hover {

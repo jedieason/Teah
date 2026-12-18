@@ -334,7 +334,16 @@
         </button>
       </div>
       <div class="md3-dialog-body">
-        <p style="font-size: 0.95rem; color: #5f6368; margin: 0 0 -8px 0;">請選擇或輸入正確答案：</p>
+        <div class="errata-type-section">
+          <span class="errata-section-label">題目形式</span>
+          <div id="errataTypeSelector" class="errata-type-selector" role="radiogroup" aria-label="題目形式">
+            <button type="button" class="errata-type-chip" data-type="single" role="radio" aria-checked="false">單選題</button>
+            <button type="button" class="errata-type-chip" data-type="multi" role="radio" aria-checked="false">多選題</button>
+            <button type="button" class="errata-type-chip" data-type="truefalse" role="radio" aria-checked="false">是非題</button>
+            <button type="button" class="errata-type-chip" data-type="fillblank" role="radio" aria-checked="false">簡答題</button>
+          </div>
+        </div>
+        <p class="errata-section-label errata-answer-label">請選擇或輸入正確答案：</p>
         <div id="errataFormContainer"></div>
       </div>
       <div class="md3-dialog-actions">
