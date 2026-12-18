@@ -1029,10 +1029,12 @@ function showEndScreen() {
     const actionArea = document.createElement('div');
     actionArea.className = 'results-actions';
     let reviewFlashcardsHandle = null;
+    const wrongList = allQuestions.filter(q => q.isAnswered && !q.isCorrect);
+    const hasWrong = wrongList.length > 0;
 
     // Reselect Quiz Button
     const resetBtn = document.createElement('button');
-    resetBtn.className = 'primary-button';
+    resetBtn.className = hasWrong ? 'secondary-button' : 'primary-button';
     resetBtn.innerHTML = `
         <svg xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 -960 960 960" width="20" fill="currentColor">
             <path d="M160-120v-480l320-240 320 240v480H520v-240h-80v240H160Z"/>
@@ -1043,7 +1045,6 @@ function showEndScreen() {
         reviewFlashcardsHandle?.abort();
         returnHome();
     });
-    actionArea.appendChild(resetBtn);
 
     // Download Record Button
     const downloadBtn = document.createElement('button');
@@ -1063,19 +1064,17 @@ function showEndScreen() {
         });
         downloadQuizRecord(record);
     });
-    actionArea.appendChild(downloadBtn);
 
     // Redo Wrong Button
     const redoBtn = document.createElement('button');
-    redoBtn.className = 'secondary-button';
+    redoBtn.className = hasWrong ? 'primary-button' : 'secondary-button';
     redoBtn.innerHTML = `
         <svg xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 -960 960 960" width="20" fill="currentColor">
             <path d="M480-160q-134 0-227-93t-93-227q0-134 93-227t227-93q69 0 132 28.5T720-690v-110h80v280H520v-80h168q-32-56-87.5-88T480-720q-100 0-170 70t-70 170q0 100 70 170t170 70q77 0 139-44t87-116h84q-28 106-114 173t-196 67Z"/>
         </svg>
         <span>重做錯題</span>
     `;
-    const wrongList = allQuestions.filter(q => q.isAnswered && !q.isCorrect);
-    if (wrongList.length === 0) {
+    if (!hasWrong) {
         redoBtn.hidden = true;
     }
 
@@ -1132,7 +1131,12 @@ function showEndScreen() {
         renderQuestion(currentIndex);
         saveProgress();
     });
-    actionArea.appendChild(redoBtn);
+
+    if (hasWrong) {
+        actionArea.append(redoBtn, resetBtn, downloadBtn);
+    } else {
+        actionArea.append(resetBtn, downloadBtn, redoBtn);
+    }
 
     container.appendChild(actionArea);
     endScreenDiv.appendChild(container);

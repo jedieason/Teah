@@ -152,7 +152,7 @@ try {
     await page.locator('#confirm-btn').click();
     await page.locator('#next-btn').click();
     await page.locator('.results-container').waitFor({ state: 'visible' });
-    await page.locator('.results-actions .primary-button').click();
+    await page.locator('.results-actions').getByRole('button', { name: '返回題庫', exact: true }).click();
     await page.locator('.start-screen').waitFor({ state: 'visible' });
 
     const b08ProgressDone = await page.locator('.unit-card').filter({ hasText: 'B08 考古' }).locator('.bank-progress').textContent();
