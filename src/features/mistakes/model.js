@@ -181,3 +181,36 @@ export function preparePractice(m, original) {
         reverseLabelMapping: null, mistakeQuizKey: m.quizKey, mistakeRecordPath: m.recordPath,
         sourcePath: m.sourcePath || m.quizKey };
 }
+
+export function collectUnitMistakes({ key = '', storageKey = '', mistakesCache = {}, progress = null, normalizeStorageKey = v => v } = {}) {
+    const targetKey = storageKey || normalizeStorageKey(key);
+    const result = [];
+    const knownIds = new Set();
+    const knownQuestions = new Set();
+
+    for (const m of flattenMistakes(mistakesCache)) {
+        const matchesUnit = (targetKey && (m.quizKey === targetKey || normalizeStorageKey(m.quizKey) === targetKey))
+            || (m.sourcePath && targetKey && normalizeStorageKey(m.sourcePath) === targetKey);
+        if (!matchesUnit) continue;
+        if (m.questionId) knownIds.add(m.questionId);
+        if (m.question) knownQuestions.add(m.question);
+        if (m.status !== 'mastered') result.push(m);
+    }
+
+    const progressQuestions = Array.isArray(progress?.allQuestions) ? progress.allQuestions : [];
+    for (const q of progressQuestions) {
+        if (!q || !q.isAnswered || q.isCorrect || typeof q.question !== 'string') continue;
+        if (q.questionId && knownIds.has(q.questionId)) continue;
+        if (knownQuestions.has(q.question)) continue;
+        if (q.questionId) knownIds.add(q.questionId);
+        knownQuestions.add(q.question);
+        result.push({
+            ...canonicalQuestion(q),
+            sourcePath: q.sourcePath || key,
+            quizKey: targetKey,
+            recordPath: q.mistakeRecordPath || q.questionId || null
+        });
+    }
+
+    return result;
+}

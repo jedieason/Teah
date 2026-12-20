@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { flattenMistakes, filterMistakes, canonicalQuestion, applyAttempt, reconcileMistakeOnErrata, preparePractice, getArchivedBankKeys, isArchivedMistake } from '../src/features/mistakes/model.js';
+import { flattenMistakes, filterMistakes, canonicalQuestion, applyAttempt, reconcileMistakeOnErrata, preparePractice, collectUnitMistakes, getArchivedBankKeys, isArchivedMistake } from '../src/features/mistakes/model.js';
 import { validateQuiz } from '../src/shared/content.js';
 
 test('legacy nested paths remain addressable without changing Firebase keys', () => {
@@ -196,4 +196,39 @@ test('reconcileMistakeOnErrata updates snapshot without adding count when errata
     assert.equal(updated.answer, 'A');
     assert.equal(updated.status, 'active');
     assert.equal(updated.lastResult, 'corrected');
+});
+
+test('collectUnitMistakes gathers active unit mistakes, excludes mastered and other units, and falls back to progress wrong answers', () => {
+    const normalizeStorageKey = p => String(p || '').replace(/\.json$/, '');
+    const mistakesCache = {
+        '病理區段五單元｜肝臟': {
+            q1: { questionId: 'q1', question: 'Liver Q1', status: 'active', originalIndex: 0, sourcePath: '病理區段五單元｜肝臟.json' },
+            q2: { questionId: 'q2', question: 'Liver Q2', status: 'mastered', originalIndex: 1, sourcePath: '病理區段五單元｜肝臟.json' }
+        },
+        '病理區段五單元｜胰臟': {
+            p1: { questionId: 'p1', question: 'Pancreas Q1', status: 'active', originalIndex: 0 }
+        }
+    };
+    const progress = {
+        allQuestions: [
+            { questionId: 'q1', question: 'Liver Q1', isAnswered: true, isCorrect: false, options: { A: '1', B: '2' }, answer: 'A', originalIndex: 0 },
+            { questionId: 'q2', question: 'Liver Q2', isAnswered: true, isCorrect: false, options: { A: '1', B: '2' }, answer: 'B', originalIndex: 1 },
+            { questionId: 'q3', question: 'Liver Q3 (progress only)', isAnswered: true, isCorrect: false, options: { A: '1', B: '2' }, answer: 'A', originalIndex: 2 },
+            { questionId: 'q4', question: 'Liver Q4 (correct)', isAnswered: true, isCorrect: true, options: { A: '1', B: '2' }, answer: 'A', originalIndex: 3 },
+            { questionId: 'q5', question: 'Liver Q5 (unanswered)', isAnswered: false, isCorrect: null, options: { A: '1', B: '2' }, answer: 'A', originalIndex: 4 }
+        ]
+    };
+
+    const items = collectUnitMistakes({
+        key: '病理區段五單元｜肝臟.json',
+        storageKey: '病理區段五單元｜肝臟',
+        mistakesCache,
+        progress,
+        normalizeStorageKey
+    });
+
+    assert.equal(items.length, 2);
+    assert.deepEqual(items.map(m => m.questionId), ['q1', 'q3']);
+    assert.equal(items[1].quizKey, '病理區段五單元｜肝臟');
+    assert.equal(items[1].sourcePath, '病理區段五單元｜肝臟.json');
 });

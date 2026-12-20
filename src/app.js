@@ -14,7 +14,7 @@ import { mountReviewFlashcards } from './features/flashcard/review-flashcards.js
 import { installDialogBehavior } from './shared/dialogs.js';
 import { readCatalog, writeBanks, validBankName, bankExists } from './services/catalog.js';
 import { database, auth, googleProvider, GoogleAuthProvider, ref, get, update, set, remove, runTransaction, signInWithPopup, signInWithRedirect, getRedirectResult, signInWithCredential, onAuthStateChanged, signOut } from './services/firebase.js';
-import { flattenMistakes, canonicalQuestion, applyAttempt, reconcileMistakeOnErrata, preparePractice, quizLabel } from './features/mistakes/model.js';
+import { flattenMistakes, canonicalQuestion, applyAttempt, reconcileMistakeOnErrata, preparePractice, collectUnitMistakes, quizLabel } from './features/mistakes/model.js';
 import { createNotebook } from './features/mistakes/notebook.js';
 import { markdown, isQuestionImage, isTrueFalseOptions, getOrderedOptionEntries, normalizeQuestionOptions } from './shared/content.js';
 import { appendQuestionImage } from './shared/question-image.js';
@@ -3744,7 +3744,7 @@ notebook = createNotebook({
     practice: startMistakePractice, renderMath: renderLatex, alert: showCustomAlert
 });
 
-async function startMistakePractice(items) {
+async function startMistakePractice(items, { orderMode = null, title = '' } = {}) {
     if (!items.length) return;
     sessionId = crypto.randomUUID(); sessionMode = 'study';
     sessionKind = 'mistake';
@@ -3768,6 +3768,22 @@ async function startMistakePractice(items) {
         else delete prep.options;
         return prep;
     });
+    if (orderMode === 'sequential') {
+        allQuestions.sort((a, b) => {
+            const ai = a.originalIndex >= 0 ? a.originalIndex : Number.MAX_SAFE_INTEGER;
+            const bi = b.originalIndex >= 0 ? b.originalIndex : Number.MAX_SAFE_INTEGER;
+            return ai - bi;
+        });
+    } else if (orderMode === 'reverse') {
+        allQuestions.sort((a, b) => {
+            if (a.originalIndex < 0 && b.originalIndex < 0) return 0;
+            if (a.originalIndex < 0) return 1;
+            if (b.originalIndex < 0) return -1;
+            return b.originalIndex - a.originalIndex;
+        });
+    } else if (orderMode === 'shuffle') {
+        shuffle(allQuestions);
+    }
     selectedJson = allQuestions[0].sourcePath;
     questions = sources.get(items[0].sourcePath || items[0].quizKey)?.questions || [];
     wrongQuestions = []; correct = 0; wrong = 0; currentIndex = 0; viewingIndex = 0;
@@ -3779,8 +3795,9 @@ async function startMistakePractice(items) {
     closeMistakeView();
     document.querySelector('.start-screen').style.display = 'none';
     quizContainer.style.display = 'flex';
-    document.querySelector('.quiz-title').innerText = '錯題複習';
-    document.title = '錯題複習 - 題矣';
+    const headerTitle = title || '錯題複習';
+    document.querySelector('.quiz-title').innerText = headerTitle;
+    document.title = `${headerTitle} - 題矣`;
     createProgressDots(); renderQuestion(0);
     saveProgress();
 }
@@ -3829,6 +3846,8 @@ async function openQuizActionModal(key, progress) {
     const title = document.getElementById('quizActionTitle');
     const status = document.getElementById('quizActionStatus');
     const resumeBtn = document.getElementById('quizActionResumeBtn');
+    const redoWrongBtn = document.getElementById('quizActionRedoWrongBtn');
+    const wrongCountEl = document.getElementById('quizActionWrongCount');
     const restartBtn = document.getElementById('quizActionRestartBtn');
     const filterSection = document.getElementById('quizActionFilterSection');
     const skipCheckbox = document.getElementById('skipPastExamRepeatsCheckbox');
@@ -3861,6 +3880,30 @@ async function openQuizActionModal(key, progress) {
     resumeBtn.onclick = () => {
         closeQuizActionModal(); selectedJson = key; restoreProgress(getQuizStorageName(key));
     };
+    const unitMistakes = collectUnitMistakes({
+        key,
+        storageKey: getQuizStorageName(key),
+        mistakesCache: userMistakesCache,
+        progress,
+        normalizeStorageKey: getQuizStorageName
+    });
+    const hasUnitMistakes = unitMistakes.length > 0;
+    if (redoWrongBtn) {
+        redoWrongBtn.hidden = !hasUnitMistakes;
+        redoWrongBtn.style.display = hasUnitMistakes ? 'flex' : 'none';
+        if (wrongCountEl) wrongCountEl.textContent = hasUnitMistakes ? `${unitMistakes.length} 題` : '';
+        redoWrongBtn.onclick = () => {
+            if (!unitMistakes.length) return;
+            closeQuizActionModal();
+            startMistakePractice(unitMistakes, {
+                orderMode: quizOrderMode,
+                title: `${label.title} · 錯題複習`
+            }).catch(err => {
+                console.error('Failed to start unit mistake practice:', err);
+                showCustomAlert('無法開始重做錯題，請重試。');
+            });
+        };
+    }
     restartBtn.className = showResume ? 'secondary-button' : 'primary-button';
     restartBtn.querySelector('span').textContent = showResume ? '重新開始' : '開始測驗';
     restartBtn.querySelector('span:last-child').hidden = showResume;
@@ -3884,6 +3927,10 @@ async function openQuizActionModal(key, progress) {
             document.getElementById('quizActionOrder').textContent = `已排除 ${currentQuizDedupResult.rangeStr} 重複題目，共 ${nrCount} 題。`;
             resumeBtn.hidden = true;
             resumeBtn.style.display = 'none';
+            if (redoWrongBtn) {
+                redoWrongBtn.hidden = true;
+                redoWrongBtn.style.display = 'none';
+            }
             restartBtn.className = 'primary-button';
             restartBtn.querySelector('span').textContent = '開始測驗';
             restartBtn.querySelector('span:last-child').hidden = false;
@@ -3897,6 +3944,10 @@ async function openQuizActionModal(key, progress) {
             resumeBtn.hidden = !showResume;
             resumeBtn.style.display = showResume ? 'flex' : 'none';
             resumeBtn.querySelector('span').textContent = complete ? '查看作答紀錄' : '繼續測驗';
+            if (redoWrongBtn) {
+                redoWrongBtn.hidden = !hasUnitMistakes;
+                redoWrongBtn.style.display = hasUnitMistakes ? 'flex' : 'none';
+            }
             restartBtn.className = showResume ? 'secondary-button' : 'primary-button';
             restartBtn.querySelector('span').textContent = showResume ? '重新開始' : '開始測驗';
             restartBtn.querySelector('span:last-child').hidden = showResume;
