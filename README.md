@@ -1,6 +1,27 @@
-# 題矣
+# 題矣 (Teah) — Programming and Data Analysis Final Project
 
-醫學生的考古刷題網頁。沿用現有白底、藍色重點色與答題介面，題庫資料來自 Firebase Realtime Database。
+**Project Website:** https://jedieason.github.io/Teah/  
+**Author:** 醫學四 李亦宸
+
+## Project Overview
+
+As a medical student, I take five block exams each semester, requiring me to work through an average of over 800 practice questions per month. When using printed and PDF question banks, I often spent more than half of my study time organizing past exam questions, reviewing mistakes, and categorizing questions by topic.
+
+To address this inefficiency, I developed **題矣 (Teah)** as my **Final Project** — a web platform backed by Firebase Realtime Database that lets users import questions, practice online, track subject-specific progress, retry incorrectly answered questions with one click, generate personalized flashcards based on recurring misconceptions, and consult an integrated AI assistant for explanations. I also built a local wrapper API/CLI that enables AI agents to process PDFs into ready-to-use question banks on the website.
+
+## Feature Showcase
+
+| Organize past exams by subject and topic | Find every question mentioning "pylori" |
+| :---: | :---: |
+| ![Organize past exams by subject and topic](docs/screenshots/organize-by-subject.png) | ![Find every question mentioning pylori](docs/screenshots/search-questions.png) |
+
+| Check an answer and read the explanation | Retry missed questions in one click |
+| :---: | :---: |
+| ![Check an answer and read the explanation](docs/screenshots/practice-explanation.png) | ![Retry missed questions in one click](docs/screenshots/mistake-notebook.png) |
+
+| Review difficult concepts with AI flashcards | Track progress over 30 days of practice |
+| :---: | :---: |
+| ![Review difficult concepts with AI flashcards](docs/screenshots/ai-flashcards.png) | ![Track progress over 30 days of practice](docs/screenshots/progress-tracking.png) |
 
 ## 開發
 
