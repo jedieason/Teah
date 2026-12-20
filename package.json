@@ -30,7 +30,8 @@
     "test:vocabulary:grading": "node tests/flashcard-equivalence-browser.mjs",
     "test:dedup": "node tests/exam-dedup-browser.mjs",
     "test:content-editor": "node tests/content-editor-browser.mjs",
-    "test:bank-browse": "node tests/bank-browse-browser.mjs"
+    "test:bank-browse": "node tests/bank-browse-browser.mjs",
+    "test:voice": "node tests/voice-quiz-browser.mjs"
   },
   "engines": {
     "node": ">=20"

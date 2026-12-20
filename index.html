@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="Images/logo.png" type="image/png">
   <title>題矣</title>
-<link rel="stylesheet" href="styles/base.css?v=2">
+<link rel="stylesheet" href="styles/base.css?v=3">
 <link rel="stylesheet" href="styles/interface.css">
 <link rel="stylesheet" href="styles/collections.css">
 <link rel="stylesheet" href="styles/search.css">
@@ -230,6 +230,11 @@
             <path d="M120-120v-200h80v120h120v80H120Zm520 0v-80h120v-120h80v200H640ZM120-640v-200h200v80H200v120h-80Zm640 0v-120H640v-80h200v200h-80Z" />
           </svg>
         </button>
+        <button id="voiceQuizBtn" class="header-icon-btn voice-toggle-btn" type="button" aria-label="語音作答" aria-pressed="false" title="語音作答">
+          <svg xmlns="http://www.w3.org/2000/svg" height="18" viewBox="0 -960 960 960" width="18" fill="currentColor" aria-hidden="true">
+            <path d="M480-400q-50 0-85-35t-35-85v-240q0-50 35-85t85-35q50 0 85 35t35 85v240q0 50-35 85t-85 35Zm0-240Zm-40 520v-123q-104-14-172-93t-68-184h80q0 83 58.5 141.5T480-320q83 0 141.5-58.5T680-520h80q0 105-68 184t-172 93v123h-80Zm40-360q17 0 28.5-11.5T520-520v-240q0-17-11.5-28.5T480-800q-17 0-28.5 11.5T440-760v240q0 17 11.5 28.5T480-480Z" />
+          </svg>
+        </button>
         <button id="starQuestion" class="header-icon-btn star-btn" aria-label="收藏題目">
           <svg class="star-icon" xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 -960 960 960" width="24">
             <path class="star-fill" d="m233-120 65-281L80-590l288-25 112-265 112 265 288 25-218 189 65 281-247-149Z" />
@@ -239,6 +244,10 @@
         </button>
         <div id="quizTimer" class="timer-display" style="display:none;"></div>
       </div>
+    </div>
+    <div id="voiceQuizStatus" class="voice-quiz-status" role="status" aria-live="polite" hidden>
+      <span class="voice-quiz-dot" aria-hidden="true"></span>
+      <span id="voiceQuizStatusText" class="voice-quiz-status-text"></span>
     </div>
     <!-- Progress Display -->
     <div class="progress-container">
@@ -847,7 +856,7 @@ NSAID、抗黴菌、抗病毒
 <script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script type="module" src="src/app.js?v=7"></script>
+<script type="module" src="src/app.js?v=8"></script>
 </body>
 
 </html>

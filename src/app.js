@@ -28,6 +28,7 @@ import { diagnoseJson, autoRepairJson, mergeContinuation, locateJsonPath, buildJ
 import { mountJsonErrorEditor } from './shared/json-editor.js';
 import { isIosStandalone, isInAppBrowser, formatSignInErrorMessage, parseAuthHash, buildGoogleAuthUrl, getCanonicalRedirectUri } from './services/auth-helper.js';
 import { buildQuizRecord, downloadQuizRecord, resolveQuizTitle } from './shared/quiz-record.js';
+import { createVoiceQuizController } from './shared/voice-quiz.js';
 const signInBtn = document.getElementById('signInBtn');
 const errataModal = document.getElementById('errataModal');
 const errataTypeSelector = document.getElementById('errataTypeSelector');
@@ -666,6 +667,7 @@ function renderQuestion(index) {
     }
 
     updateDotsUI();
+    refreshVoiceStatusForQuestion();
 }
 
 function updateExplanationOptions(explanation, labelMapping) {
@@ -987,6 +989,7 @@ function showEndScreen() {
         saveProgress();
     }
 
+    stopVoiceQuizMode('quiz-complete');
     quizContainer.style.display = 'none';
 
     endScreenDiv = document.createElement('div');
@@ -2684,6 +2687,7 @@ onAuthStateChanged(auth, async (user) => {
         await loadLearning();
         closeMistakeView();
         stopTimer();
+        stopVoiceQuizMode('sign-out');
         quizContainer.style.display = 'none';
         document.querySelector('.start-screen').style.display = 'flex';
     }
@@ -3571,6 +3575,189 @@ if (quizWidthToggleBtn) {
         try { localStorage.setItem(QUIZ_WIDE_STORAGE_KEY, String(wide)); } catch {}
     });
 }
+
+// ========== 語音作答模式 ==========
+const voiceQuizBtn = document.getElementById('voiceQuizBtn');
+const voiceQuizStatus = document.getElementById('voiceQuizStatus');
+const voiceQuizStatusText = document.getElementById('voiceQuizStatusText');
+let voiceStatusRevertTimer = null;
+
+function clearVoiceStatusTimer() {
+    if (voiceStatusRevertTimer) {
+        clearTimeout(voiceStatusRevertTimer);
+        voiceStatusRevertTimer = null;
+    }
+}
+
+function getVoiceIdlePrompt() {
+    if (!allQuestions.length || quizContainer.style.display === 'none') return '語音作答聆聽中';
+    if (viewingIndex !== currentIndex) return '聆聽中 · 請先回到當前進度';
+    const q = allQuestions[currentIndex];
+    if (!q) return '語音作答聆聽中';
+    if (q.isConfirmed) return '聆聽中 · 說「下一題」或「Next」';
+    if (q.isFillBlank) return '聆聽中 · 說出答案，說「確認」送出';
+    const keys = q.options ? getOrderedOptionEntries(q.options).map(([k]) => k) : [];
+    if (isTrueFalseOptions(q.options)) return '聆聽中 · 說 T / F / True / False，說「確認」檢查';
+    const range = keys.length > 1 ? `${keys[0]}–${keys[keys.length - 1]}` : (keys[0] || '');
+    if (q.isMultiSelect) return `聆聽中 · 說選項 ${range}（重複可取消），說「確認」檢查`;
+    return `聆聽中 · 說選項 ${range}，說「確認」檢查`;
+}
+
+function setVoiceStatusMessage(text, revertAfterMs = 0) {
+    clearVoiceStatusTimer();
+    if (voiceQuizStatusText) voiceQuizStatusText.textContent = text;
+    if (revertAfterMs > 0) {
+        voiceStatusRevertTimer = setTimeout(() => {
+            voiceStatusRevertTimer = null;
+            if (voiceQuizController?.isActive() && voiceQuizStatusText) {
+                voiceQuizStatusText.textContent = getVoiceIdlePrompt();
+            }
+        }, revertAfterMs);
+    }
+}
+
+function refreshVoiceStatusForQuestion() {
+    if (!voiceQuizController?.isActive() || !voiceQuizStatus || voiceQuizStatus.hidden) return;
+    if (!voiceStatusRevertTimer && voiceQuizStatusText) {
+        voiceQuizStatusText.textContent = getVoiceIdlePrompt();
+    }
+}
+
+function getVoiceQuizContext() {
+    if (quizContainer.style.display === 'none' || !allQuestions.length) {
+        return { validOptions: [], isConfirmed: false, isMultiSelect: false, isTrueFalse: false, isFillBlank: false };
+    }
+    const q = allQuestions[currentIndex];
+    if (!q || viewingIndex !== currentIndex || isGradingAnswer) {
+        return { validOptions: [], isConfirmed: Boolean(q?.isConfirmed), isMultiSelect: false, isTrueFalse: false, isFillBlank: false };
+    }
+    const validOptions = q.options ? Object.keys(q.options) : [];
+    return {
+        validOptions,
+        isConfirmed: Boolean(q.isConfirmed),
+        isMultiSelect: Boolean(q.isMultiSelect),
+        isTrueFalse: isTrueFalseOptions(q.options),
+        isFillBlank: Boolean(q.isFillBlank)
+    };
+}
+
+function executeVoiceActions(actions) {
+    if (quizContainer.style.display === 'none' || !allQuestions.length) return;
+    if (viewingIndex !== currentIndex || isGradingAnswer) return;
+    const q = allQuestions[currentIndex];
+    if (!q) return;
+
+    const selectedNotes = [];
+    const deselectedNotes = [];
+    let didConfirm = false;
+    let didNext = false;
+    let didDictate = '';
+    let didClear = false;
+
+    for (const action of actions) {
+        if (action.type === 'option') {
+            if (!acceptingAnswers || q.isConfirmed) continue;
+            const btn = document.querySelector(`.option-button[data-option='${action.option}']`);
+            if (!btn) continue;
+            if (q.isMultiSelect) {
+                const wasSelected = selectedOptions.includes(action.option);
+                if (action.mode === 'deselect' && !wasSelected) continue;
+                btn.click();
+                btn.blur();
+                if (wasSelected) deselectedNotes.push(action.option);
+                else selectedNotes.push(action.option);
+            } else {
+                if (action.mode === 'deselect') continue;
+                btn.click();
+                btn.blur();
+                selectedNotes.length = 0;
+                selectedNotes.push(isTrueFalseOptions(q.options) ? (action.option === 'T' ? 'T (True)' : 'F (False)') : action.option);
+            }
+        } else if (action.type === 'dictate') {
+            if (!q.isFillBlank || q.isConfirmed || !fillblankInput) continue;
+            const existing = fillblankInput.value.trim();
+            fillblankInput.value = existing ? `${existing} ${action.text}` : action.text;
+            fillblankInput.dispatchEvent(new Event('input', { bubbles: true }));
+            didDictate = action.text;
+        } else if (action.type === 'clear') {
+            if (!q.isFillBlank || q.isConfirmed || !fillblankInput) continue;
+            fillblankInput.value = '';
+            fillblankInput.dispatchEvent(new Event('input', { bubbles: true }));
+            didClear = true;
+        } else if (action.type === 'confirm') {
+            if (allQuestions[currentIndex]?.isConfirmed || isGradingAnswer) continue;
+            confirmAnswer();
+            didConfirm = true;
+        } else if (action.type === 'next') {
+            if (!allQuestions[currentIndex]?.isConfirmed || isGradingAnswer) continue;
+            loadNewQuestion();
+            didNext = true;
+        }
+    }
+
+    const parts = [];
+    if (selectedNotes.length) parts.push(`已選取 ${selectedNotes.join('、')}`);
+    if (deselectedNotes.length) parts.push(`已取消 ${deselectedNotes.join('、')}`);
+    if (didDictate) parts.push(`已填入：「${didDictate}」`);
+    if (didClear) parts.push('已清除輸入');
+    if (didConfirm) parts.push('已確認答案');
+    if (didNext) parts.push('下一題');
+    if (parts.length) {
+        setVoiceStatusMessage(parts.join(' · '), 1400);
+    }
+}
+
+let voiceQuizController = null;
+voiceQuizController = createVoiceQuizController({
+    getContext: getVoiceQuizContext,
+    onActions: (actions) => executeVoiceActions(actions),
+    onStateChange: ({ active, listening }) => {
+        if (voiceQuizBtn) {
+            voiceQuizBtn.classList.toggle('active', active);
+            voiceQuizBtn.setAttribute('aria-pressed', String(active));
+            voiceQuizBtn.title = active ? '關閉語音作答' : '語音作答';
+            voiceQuizBtn.setAttribute('aria-label', active ? '關閉語音作答' : '語音作答');
+        }
+        if (voiceQuizStatus) {
+            voiceQuizStatus.hidden = !active;
+        }
+        if (active) {
+            setVoiceStatusMessage(listening ? getVoiceIdlePrompt() : '正在啟動麥克風…');
+        } else {
+            clearVoiceStatusTimer();
+            if (voiceQuizStatusText) voiceQuizStatusText.textContent = '';
+        }
+    },
+    onTranscript: ({ isFinal, transcript, matched }) => {
+        if (!voiceQuizController.isActive()) return;
+        if (!isFinal) {
+            setVoiceStatusMessage(`辨識中：「${transcript}」`);
+        } else if (!matched) {
+            setVoiceStatusMessage(`未辨識指令：「${transcript}」`, 1800);
+        }
+    },
+    onError: ({ code, message }) => {
+        if (['unsupported', 'permission-denied', 'no-mic', 'start-failed'].includes(code)) {
+            showCustomAlert(message, 'error');
+        } else if (voiceQuizController.isActive()) {
+            setVoiceStatusMessage(message, 2000);
+        }
+    }
+});
+
+function stopVoiceQuizMode(reason = 'quiz-exit') {
+    if (voiceQuizController?.isActive()) {
+        voiceQuizController.stop(reason);
+    }
+}
+
+if (voiceQuizBtn) {
+    voiceQuizBtn.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        if (quizContainer.style.display === 'none' || !allQuestions.length) return;
+        voiceQuizController.toggle();
+    });
+}
 // ========== 深色模式功能 ==========
 
 // 深色模式相關變數
@@ -4178,6 +4365,7 @@ questionSearch = mountQuestionSearch({
 
 function returnHome() {
     stopTimer();
+    stopVoiceQuizMode('return-home');
     document.body.classList.remove('exam-active');
     quizContainer.style.display = 'none';
     endScreenDiv?.remove();

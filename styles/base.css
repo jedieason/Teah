@@ -3005,7 +3005,8 @@ p {
 }
 
 .header-icon-btn.star-btn,
-.header-icon-btn.width-toggle-btn {
+.header-icon-btn.width-toggle-btn,
+.header-icon-btn.voice-toggle-btn {
     width: 24px;
     height: 24px;
     min-width: 24px;
@@ -3014,10 +3015,96 @@ p {
 }
 
 .star-btn svg,
-.width-toggle-btn svg {
+.width-toggle-btn svg,
+.voice-toggle-btn svg {
     width: 18px;
     height: 18px;
     flex-shrink: 0;
+}
+
+.voice-toggle-btn.active {
+    color: #d93025;
+    background-color: rgba(217, 48, 37, 0.12);
+    box-shadow: 0 0 0 0 rgba(217, 48, 37, 0.35);
+    animation: voiceMicPulse 1.6s ease-out infinite;
+}
+
+.voice-toggle-btn.active:hover {
+    color: #c5221f;
+    background-color: rgba(217, 48, 37, 0.18);
+}
+
+@keyframes voiceMicPulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(217, 48, 37, 0.35);
+    }
+    70% {
+        box-shadow: 0 0 0 6px rgba(217, 48, 37, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(217, 48, 37, 0);
+    }
+}
+
+.voice-quiz-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    margin: -4px 0 12px;
+    border-radius: 10px;
+    background: rgba(217, 48, 37, 0.08);
+    border: 1px solid rgba(217, 48, 37, 0.2);
+    color: #b3261e;
+    font-size: 0.85rem;
+    line-height: 1.4;
+}
+
+.voice-quiz-status[hidden] {
+    display: none;
+}
+
+.voice-quiz-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #d93025;
+    flex-shrink: 0;
+    animation: voiceDotBlink 1.2s ease-in-out infinite;
+}
+
+@keyframes voiceDotBlink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+}
+
+.voice-quiz-status-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+html.dark-mode .voice-toggle-btn.active {
+    color: #f28b82;
+    background-color: rgba(242, 139, 130, 0.16);
+}
+
+html.dark-mode .voice-quiz-status {
+    background: rgba(242, 139, 130, 0.12);
+    border-color: rgba(242, 139, 130, 0.28);
+    color: #f6aea9;
+}
+
+html.dark-mode .voice-quiz-dot {
+    background: #f28b82;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .voice-toggle-btn.active,
+    .voice-quiz-dot {
+        animation: none;
+    }
 }
 
 .star-btn .star-fill {
