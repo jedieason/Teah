@@ -3080,9 +3080,8 @@ p {
 
 .voice-quiz-status-text {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: break-word;
 }
 
 html.dark-mode .voice-toggle-btn.active {
