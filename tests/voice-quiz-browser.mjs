@@ -111,15 +111,15 @@ try {
     assert.equal(await voiceBtn.getAttribute('aria-pressed'), 'true');
     assert.equal(await statusBar.isVisible(), true);
 
-    // Q1: Single choice - say A, then phonetic B, then confirm, then next
+    // Q1: Single choice - say natural sentence "我覺得是 B", then "好確認", then "好下一題"
     await speak(['A']);
     assert.equal(await page.locator('.option-button[data-option="A"]').evaluate(el => el.classList.contains('selected')), true);
-    await speak(['逼', 'B']);
+    await speak(['我覺得是 B']);
     assert.equal(await page.locator('.option-button[data-option="B"]').evaluate(el => el.classList.contains('selected')), true);
     assert.equal(await page.locator('.option-button[data-option="A"]').evaluate(el => el.classList.contains('selected')), false);
-    await speak(['confirm']);
+    await speak(['好確認']);
     await page.locator('#explanation').waitFor({ state: 'visible' });
-    await speak(['next']);
+    await speak(['好下一題']);
     await page.locator('#question').filter({ hasText: '多選測試題' }).waitFor();
 
     // Q2: Multi-choice - say ABC -> selects A, B, C; say A again -> deselects A leaving B, C; say 確認 -> checks; say 下一題 -> Q3

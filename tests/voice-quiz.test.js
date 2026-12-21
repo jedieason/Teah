@@ -97,6 +97,87 @@ test('rejects noisy unrelated sentences and prioritizes exact alternatives over 
     assert.deepEqual(pickBestVoiceCommand(['清除'], fillCtx).actions, [{ type: 'clear' }]);
 });
 
+test('parses natural Taiwanese sentences like 我覺得是 B and 好下一題 while guarding against reading English stems', () => {
+    assert.deepEqual(parseVoiceCommand('我覺得是 B', singleCtx).actions, [{ type: 'option', option: 'B', mode: 'toggle' }]);
+    assert.deepEqual(parseVoiceCommand('我覺得是B', singleCtx).actions, [{ type: 'option', option: 'B', mode: 'toggle' }]);
+    assert.deepEqual(parseVoiceCommand('這題應該選 C 吧', singleCtx).actions, [{ type: 'option', option: 'C', mode: 'toggle' }]);
+    assert.deepEqual(parseVoiceCommand('嗯好像是 B 確認', singleCtx).actions, [
+        { type: 'option', option: 'B', mode: 'toggle' },
+        { type: 'confirm' }
+    ]);
+    assert.deepEqual(parseVoiceCommand('我覺得是逼', singleCtx).actions, [{ type: 'option', option: 'B', mode: 'toggle' }]);
+    assert.deepEqual(parseVoiceCommand('這題應該選 A 跟 C 吧', fiveOptCtx).actions, [
+        { type: 'option', option: 'A', mode: 'toggle' },
+        { type: 'option', option: 'C', mode: 'toggle' }
+    ]);
+    assert.deepEqual(parseVoiceCommand('把 A 取消掉', fiveOptCtx).actions, [
+        { type: 'option', option: 'A', mode: 'deselect' }
+    ]);
+    assert.deepEqual(parseVoiceCommand('好下一題', confirmedCtx).actions, [{ type: 'next' }]);
+    assert.deepEqual(parseVoiceCommand('好，那下一題吧', confirmedCtx).actions, [{ type: 'next' }]);
+    assert.deepEqual(parseVoiceCommand('懂了 OK next', confirmedCtx).actions, [{ type: 'next' }]);
+    assert.deepEqual(parseVoiceCommand('好確認', singleCtx).actions, [{ type: 'confirm' }]);
+    assert.deepEqual(parseVoiceCommand('我覺得這題是錯的', tfCtx).actions, [{ type: 'option', option: 'F', mode: 'toggle' }]);
+    assert.deepEqual(parseVoiceCommand('這題應該是對的', tfCtx).actions, [{ type: 'option', option: 'T', mode: 'toggle' }]);
+    assert.deepEqual(parseVoiceCommand('我覺得是 true 確認', tfCtx).actions, [
+        { type: 'option', option: 'T', mode: 'toggle' },
+        { type: 'confirm' }
+    ]);
+
+    // Reading English medical stems aloud must not falsely trigger A/B/C/D options
+    assert.equal(parseVoiceCommand('A 45-year-old man presents with fever', singleCtx), null);
+    assert.equal(parseVoiceCommand('Vitamin B deficiency', singleCtx), null);
+    assert.equal(parseVoiceCommand('Hepatitis C virus', singleCtx), null);
+});
+
+test('controller fast-triggers on stable exact interim without double-executing on final', async () => {
+    const instances = [];
+    class MockRecognition {
+        constructor() {
+            instances.push(this);
+            this._results = [];
+        }
+        start() { this.onstart?.(); }
+        stop() { this.onend?.(); }
+        emit(alternatives, isFinal, idx = 0) {
+            const res = alternatives.map(transcript => ({ transcript }));
+            res.isFinal = isFinal;
+            this._results[idx] = res;
+            this.onresult?.({ resultIndex: idx, results: this._results });
+        }
+    }
+
+    const received = [];
+    let ctx = singleCtx;
+    const ctrl = createVoiceQuizController({
+        win: { SpeechRecognition: MockRecognition },
+        getContext: () => ctx,
+        onActions: (actions) => received.push(actions),
+        interimDebounceMs: 40,
+        multiSelectDebounceMs: 60
+    });
+
+    ctrl.start();
+    // Interim fires first and stabilizes -> triggers immediately
+    instances[0].emit(['我覺得是 B'], false, 0);
+    await new Promise(r => setTimeout(r, 70));
+    assert.deepEqual(received, [[{ type: 'option', option: 'B', mode: 'toggle' }]]);
+
+    // When Chrome later finalizes the exact same transcript, must NOT double-trigger
+    instances[0].emit(['我覺得是 B'], true, 0);
+    assert.equal(received.length, 1);
+
+    // If user adds "確認" before finalize on a new utterance, only suffix executes on final
+    instances[0].emit(['我覺得是 C'], false, 1);
+    await new Promise(r => setTimeout(r, 70));
+    assert.equal(received.length, 2);
+    instances[0].emit(['我覺得是 C 確認'], true, 1);
+    assert.equal(received.length, 3);
+    assert.deepEqual(received[2], [{ type: 'confirm' }]);
+
+    ctrl.stop('user');
+});
+
 test('controller manages continuous SpeechRecognition lifecycle, restarts on silence, and stops cleanly', async () => {
     const instances = [];
     class MockRecognition {
