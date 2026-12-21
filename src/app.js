@@ -3607,53 +3607,29 @@ function clearVoiceStatusTimer() {
 
 function getVoiceIdlePrompt() {
     if (!allQuestions.length || quizContainer.style.display === 'none') {
-        return pickVoiceLine(['我在聽，準備好了就開始吧', '麥克風開好了，說吧']);
+        return '我在聽';
     }
     if (viewingIndex !== currentIndex) {
-        return pickVoiceLine(['你正在看前面那題喔，回當前進度再繼續念', '這題是回顧中，先回當前進度吧']);
+        return '先回當前進度';
     }
     const q = allQuestions[currentIndex];
-    if (!q) return '我在聽，直接念吧';
+    if (!q) return '我在聽';
     if (q.isConfirmed) {
-        return pickVoiceLine([
-            '看完詳解說下一題或 Next 喔',
-            '準備好就跟我說下一題',
-            '看懂了就念 Next 吧',
-            '好了再喊我切下一題'
-        ]);
+        return pickVoiceLine(['下一題？', '好了說下一題', '切下一題？']);
     }
     if (q.isFillBlank) {
-        return pickVoiceLine([
-            '這題填空，直接把答案念出來吧',
-            '想好這格填什麼了嗎？直接講就行',
-            '說出答案我幫你填，講完說確認'
-        ]);
+        return pickVoiceLine(['說出答案', '念答案吧']);
     }
     const keys = q.options ? getOrderedOptionEntries(q.options).map(([k]) => k) : [];
     if (isTrueFalseOptions(q.options)) {
-        return pickVoiceLine([
-            '這題是非題，你覺得 True 還是 False？',
-            '這題對還是錯？直接說 T 或 F',
-            '直覺對還是錯？跟我說',
-            'T 還是 F？想好就說吧'
-        ]);
+        return pickVoiceLine(['對還是錯？', '是還是非？', 'T 或 F？']);
     }
-    const range = keys.length > 1 ? `${keys[0]} 到 ${keys[keys.length - 1]}` : (keys[0] || '');
+    const count = keys.length;
+    const numRange = count > 1 ? `1–${count}` : '1';
     if (q.isMultiSelect) {
-        return pickVoiceLine([
-            `這題多選喔（${range}），要選哪幾個？`,
-            `這題可以複選，直接念選項吧，念錯再說一次就能取消`,
-            `多選題來了，哪些是對的？直接念出來`,
-            `這題複選喔，說完選項再跟我說確認`
-        ]);
+        return pickVoiceLine([`多選（${numRange}），哪幾個？`, `複選 ${numRange}，念出來`]);
     }
-    return pickVoiceLine([
-        `這題你想選哪個？（${range}）`,
-        `你覺得是哪一個？直接念出來吧`,
-        `慢慢看，決定好就說選項`,
-        `這題有想法了嗎？說出來我幫你點`,
-        `${range}，想好就直接跟我說`
-    ]);
+    return pickVoiceLine([`選哪個？（${numRange}）`, `說 ${numRange}`, `哪一個？`]);
 }
 
 function setVoiceStatusMessage(text, revertAfterMs = 0) {
@@ -3679,40 +3655,33 @@ function refreshVoiceStatusForQuestion() {
 function announceVoiceAnswerOutcome(q) {
     if (!voiceQuizController?.isActive() || !q || !q.isConfirmed) return;
     if (sessionMode === 'exam' && !isTestCompleted) {
-        setVoiceStatusMessage(pickVoiceLine([
-            '記下來了，準備好就說下一題',
-            '這題收好了，喊我切下一題吧'
-        ]), 4500);
+        setVoiceStatusMessage(pickVoiceLine(['記下了', '收好了']), 3500);
         return;
     }
     if (q.isCorrect) {
         voiceCorrectStreak += 1;
         if (voiceCorrectStreak >= 3) {
             setVoiceStatusMessage(pickVoiceLine([
-                `連對 ${voiceCorrectStreak} 題了！手感超好，好了說下一題`,
-                `${voiceCorrectStreak} 連勝！太穩了吧，要切下一題嗎？`,
-                `又答對！已經連對 ${voiceCorrectStreak} 題，繼續 Next？`
-            ]), 5000);
+                `連對 ${voiceCorrectStreak} 題`,
+                `${voiceCorrectStreak} 連對`
+            ]), 4500);
         } else {
             setVoiceStatusMessage(pickVoiceLine([
-                '答對了！漂亮，看好了說下一題',
-                '對耶！很穩，準備好就說 Next',
-                '正解！這題輕鬆，要下一題嗎？',
-                '賓果，答對了！好了喊我下一題',
-                '讚喔答對了，直接下一題嗎？',
-                '中！這題沒難倒你，準備好說下一題'
-            ]), 5000);
+                '對了',
+                '答對',
+                '正確',
+                '中',
+                '水'
+            ]), 4500);
         }
     } else {
         voiceCorrectStreak = 0;
         setVoiceStatusMessage(pickVoiceLine([
-            '哎呀這題錯了，看一下詳解再說下一題',
-            '差一點，這題不是這個喔，看完詳解再走',
-            '這題踩雷了，先瞄一下詳解再說下一題吧',
-            '可惜錯了，記一下詳解，好了說 Next',
-            '喔喔錯了，先看下為什麼，看懂再下一題',
-            '這題沒中，沒關係看一下詳解再繼續'
-        ]), 5000);
+            '錯了',
+            '答錯',
+            '不是這個',
+            '沒中'
+        ]), 4500);
     }
 }
 
@@ -3724,7 +3693,7 @@ function getVoiceQuizContext() {
     if (!q || viewingIndex !== currentIndex || isGradingAnswer) {
         return { validOptions: [], isConfirmed: Boolean(q?.isConfirmed), isMultiSelect: false, isTrueFalse: false, isFillBlank: false };
     }
-    const validOptions = q.options ? Object.keys(q.options) : [];
+    const validOptions = q.options ? getOrderedOptionEntries(q.options).map(([k]) => k) : [];
     return {
         validOptions,
         isConfirmed: Boolean(q.isConfirmed),
@@ -3797,58 +3766,33 @@ function executeVoiceActions(actions) {
 
     if (attemptedConfirm) {
         if (isGradingAnswer) {
-            setVoiceStatusMessage(pickVoiceLine(['收到了，正在幫你改這題…', '好喔，幫你評分中…']));
+            setVoiceStatusMessage('改題中…');
             return;
         }
         if (!allQuestions[currentIndex]?.isConfirmed) {
-            setVoiceStatusMessage(pickVoiceLine([
-                '你還沒選答案欸，先選一個吧',
-                '還沒選喔，先跟我說你要選哪個',
-                '空的不能交卷喔，先念個選項吧'
-            ]), 2500);
+            setVoiceStatusMessage(pickVoiceLine(['還沒選喔', '先選答案']), 2200);
         }
         return;
     }
 
     if (didClear) {
-        setVoiceStatusMessage(pickVoiceLine(['清掉重來，再念一次吧', '幫你清空了，重講一次就行']), 2400);
+        setVoiceStatusMessage('已清空', 2000);
         return;
     }
 
     if (didDictate) {
-        setVoiceStatusMessage(pickVoiceLine([
-            `幫你填上「${didDictate}」了，沒問題就說確認`,
-            `寫進去了：「${didDictate}」，OK 就說確認`
-        ]), 3000);
+        setVoiceStatusMessage(`「${didDictate}」`, 2600);
         return;
     }
 
     if (selectedNotes.length && deselectedNotes.length) {
-        setVoiceStatusMessage(`好，幫你勾了 ${selectedNotes.join('、')}，取消了 ${deselectedNotes.join('、')}`, 2600);
+        setVoiceStatusMessage(`選 ${selectedNotes.join('、')} · 取消 ${deselectedNotes.join('、')}`, 2200);
     } else if (selectedNotes.length) {
         const picked = selectedNotes.join('、');
-        if (q.isMultiSelect) {
-            setVoiceStatusMessage(pickVoiceLine([
-                `幫你勾了 ${picked}，還要選別的嗎？`,
-                `選了 ${picked}，還有嗎？沒有就說確認`,
-                `好，${picked} 勾起來了，要再加還是確認？`,
-                `${picked} 選好了，決定好就說確認`
-            ]), 3000);
-        } else {
-            setVoiceStatusMessage(pickVoiceLine([
-                `好，先幫你選 ${picked}，確定了再說確認`,
-                `選了 ${picked}，要改隨時說，OK 就說確認`,
-                `${picked} 囉？確定了跟我說確認`,
-                `幫你點 ${picked} 了，要確認嗎？`
-            ]), 3000);
-        }
+        setVoiceStatusMessage(pickVoiceLine([`選 ${picked}`, `好，${picked}`]), 2200);
     } else if (deselectedNotes.length) {
         const removed = deselectedNotes.join('、');
-        setVoiceStatusMessage(pickVoiceLine([
-            `好，把 ${removed} 取消掉了`,
-            `幫你把 ${removed} 拿掉了`,
-            `${removed} 取消囉，還要改嗎？`
-        ]), 2600);
+        setVoiceStatusMessage(pickVoiceLine([`取消 ${removed}`, `拿掉 ${removed}`]), 2200);
     }
 }
 
@@ -3871,7 +3815,7 @@ voiceQuizController = createVoiceQuizController({
                 setVoiceStatusMessage(getVoiceIdlePrompt());
             } else {
                 voiceCorrectStreak = 0;
-                setVoiceStatusMessage(pickVoiceLine(['麥克風暖機中…', '開麥克風囉…']));
+                setVoiceStatusMessage('開麥中…');
             }
         } else {
             voiceCorrectStreak = 0;
@@ -3885,23 +3829,19 @@ voiceQuizController = createVoiceQuizController({
             setVoiceStatusMessage(`「${transcript}」`);
         } else if (!matched) {
             setVoiceStatusMessage(pickVoiceLine([
-                `啥？剛剛聽到「${transcript}」，再說一次？`,
-                `什麼？「${transcript}」我沒聽懂，再念一次`,
-                `蛤？聽到「${transcript}」，可以再講一次嗎`,
-                `再說一次？剛聽成「${transcript}」了`,
-                `沒聽清楚欸，剛剛像是「${transcript}」`,
-                `嗯？「${transcript}」是什麼，再說一次看看`
-            ]), 2800);
+                `啥？「${transcript}」`,
+                `什麼？「${transcript}」`,
+                `蛤？「${transcript}」`,
+                `再說一次？「${transcript}」`,
+                `沒聽清：「${transcript}」`
+            ]), 2400);
         }
     },
     onError: ({ code, message }) => {
         if (['unsupported', 'permission-denied', 'no-mic', 'start-failed'].includes(code)) {
             showCustomAlert(message, 'error');
         } else if (voiceQuizController.isActive()) {
-            setVoiceStatusMessage(pickVoiceLine([
-                '欸剛剛斷線了一下，正在重新連回來…',
-                '收音好像卡住了，幫你重連中…'
-            ]), 2200);
+            setVoiceStatusMessage('重連中…', 2000);
         }
     }
 });

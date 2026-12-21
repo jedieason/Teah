@@ -111,39 +111,39 @@ try {
     assert.equal(await voiceBtn.getAttribute('aria-pressed'), 'true');
     assert.equal(await statusBar.isVisible(), true);
 
-    // Q1: Single choice - say natural sentence "我覺得是 B", then "好確認", then "好下一題"
-    await speak(['A']);
+    // Q1: Single choice - say "1" -> A, then "我覺得是 2" -> B, then "好確認", then fuzzy "下一集" -> Q2
+    await speak(['1']);
     assert.equal(await page.locator('.option-button[data-option="A"]').evaluate(el => el.classList.contains('selected')), true);
-    await speak(['我覺得是 B']);
+    await speak(['我覺得是 2']);
     assert.equal(await page.locator('.option-button[data-option="B"]').evaluate(el => el.classList.contains('selected')), true);
     assert.equal(await page.locator('.option-button[data-option="A"]').evaluate(el => el.classList.contains('selected')), false);
     await speak(['好確認']);
     await page.locator('#explanation').waitFor({ state: 'visible' });
-    await speak(['好下一題']);
+    await speak(['下一集']);
     await page.locator('#question').filter({ hasText: '多選測試題' }).waitFor();
 
-    // Q2: Multi-choice - say ABC -> selects A, B, C; say A again -> deselects A leaving B, C; say 確認 -> checks; say 下一題 -> Q3
-    await speak(['ABC']);
+    // Q2: Multi-choice - say "123" -> selects A, B, C; say "1" again -> deselects A leaving B, C; say 確認 -> checks; say 好下一題 -> Q3
+    await speak(['123']);
     for (const opt of ['A', 'B', 'C']) {
         assert.equal(await page.locator(`.option-button[data-option="${opt}"]`).evaluate(el => el.classList.contains('selected')), true);
     }
-    await speak(['A']);
+    await speak(['1']);
     assert.equal(await page.locator('.option-button[data-option="A"]').evaluate(el => el.classList.contains('selected')), false);
     assert.equal(await page.locator('.option-button[data-option="B"]').evaluate(el => el.classList.contains('selected')), true);
     assert.equal(await page.locator('.option-button[data-option="C"]').evaluate(el => el.classList.contains('selected')), true);
     await speak(['確認']);
     await page.locator('#explanation').waitFor({ state: 'visible' });
-    await speak(['下一題']);
+    await speak(['好下一題']);
     await page.locator('#question').filter({ hasText: '是非測試題' }).waitFor();
 
-    // Q3: True/False - say false -> selects F; say true -> selects T; say F -> selects F; say T -> selects T; confirm -> next -> end screen stops voice
-    await speak(['false']);
+    // Q3: True/False - say "非" -> F, "是" -> T, "錯" -> F, "對" -> T, confirm -> next -> end screen stops voice
+    await speak(['非']);
     assert.equal(await page.locator('.option-button[data-option="F"]').evaluate(el => el.classList.contains('selected')), true);
-    await speak(['true']);
+    await speak(['是']);
     assert.equal(await page.locator('.option-button[data-option="T"]').evaluate(el => el.classList.contains('selected')), true);
-    await speak(['F']);
+    await speak(['錯']);
     assert.equal(await page.locator('.option-button[data-option="F"]').evaluate(el => el.classList.contains('selected')), true);
-    await speak(['T']);
+    await speak(['對']);
     assert.equal(await page.locator('.option-button[data-option="T"]').evaluate(el => el.classList.contains('selected')), true);
     await speak(['確認']);
     await page.locator('#explanation').waitFor({ state: 'visible' });
