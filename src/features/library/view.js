@@ -29,7 +29,7 @@ export function mountBankLibrary({ grid, navigation, input, getUser, getProgress
     let catalog = {}, archived = false, folder = null, query = '', managing = false;
     const describeBank = key => bankLabel(bankTitle(key, catalog));
     let selection = new Set(), visibleKeys = [], menu = null, menuTrigger = null;
-    let layout = 'grid', sort = 'name', dialogState = null, busy = false, owner;
+    let layout = 'grid', sort = 'name', dialogState = null, busy = false, owner, loaded = false, loading = true;
     try { layout = localStorage.getItem('teah-bank-layout') === 'list' ? 'list' : 'grid'; } catch {}
     const status = $('bankLibraryStatus'), bar = $('bankSelectionBar'), selectAll = $('bankSelectAll');
     const dialog = $('archiveConfirmModal'), form = $('bankActionForm'), confirm = $('archiveActionBtn'), cancel = $('archiveCancelBtn');
@@ -324,7 +324,12 @@ export function mountBankLibrary({ grid, navigation, input, getUser, getProgress
         }
         if (!scoped.length) {
             const empty = node('div', null, grid, 'empty-state');
-            node('p', archived ? '尚無典藏題庫' : '目前沒有題庫', empty);
+            if (loading || !loaded) {
+                const p = node('p', archived ? '載入典藏題庫中…' : '載入題庫中…', empty);
+                p.setAttribute('role', 'status');
+            } else {
+                node('p', archived ? '尚無典藏題庫' : '目前沒有題庫', empty);
+            }
         }
         updateSelection();
     }
@@ -436,7 +441,7 @@ export function mountBankLibrary({ grid, navigation, input, getUser, getProgress
                 if (manageBtn) { manageBtn.textContent = '管理題庫'; manageBtn.setAttribute('aria-pressed', 'false'); }
                 onManage(false);
             }
-            owner = getUser(); catalog = { ...data }; archived = options.archived; folder = options.folder;
+            owner = getUser(); catalog = { ...data }; archived = options.archived; folder = options.folder; loaded = true; loading = false;
             selection = new Set([...selection].filter(key => catalog[key]));
             if (folder && !Object.keys(catalog).some(key => key.startsWith('_Archive_') === archived && describeBank(key).subject === folder)) { folder = null; onFolder(null); }
             query = normalizeSearchText(input.value); render();
@@ -451,6 +456,7 @@ export function mountBankLibrary({ grid, navigation, input, getUser, getProgress
         },
         toggleManage() { setManaging(!managing); },
         stopManaging() { setManaging(false); },
+        setLoading(value = true) { loading = Boolean(value); if (!loaded || !Object.keys(catalog).length) render(); },
         resetForUser() { selection.clear(); setManaging(false); dismiss(); status.textContent = ''; navigation.hidden = false; grid.hidden = false; },
     };
 }

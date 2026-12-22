@@ -121,7 +121,7 @@ export function mountConceptReview(parent, { questions, source, getKey }) {
             })]);
             if (controller.signal.aborted) return;
             if (typeof key !== 'string' || !key.trim()) throw new Error('AI 服務尚未設定');
-            const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${encodeURIComponent(key)}`, {
+            const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent?key=${encodeURIComponent(key)}`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: timeout.signal,
                 body: JSON.stringify(req)
             });

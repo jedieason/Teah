@@ -163,7 +163,7 @@ export async function gradeShortAnswer({
     const rawText = await streamFn({
         contents,
         config,
-        model: 'gemini-2.5-flash-lite',
+        model: 'gemini-helium',
         apiKey,
         signal,
         endpoint,

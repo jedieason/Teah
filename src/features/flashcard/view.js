@@ -74,14 +74,14 @@ export function mountFlashcard({ host, activate }) {
         if (work) input.onchange = () => action(() => work(input.checked));
         return input;
     }
-    function field(label, parent, value = '', type = 'input') {
-        const l = node('label', null, parent, 'vocab-field'); node('span', label, l);
+    function field(label, parent, value = '', type = 'input', { hideLabel = false } = {}) {
+        const l = node('label', null, parent, 'vocab-field'); if (!hideLabel) node('span', label, l);
         const input = node(type, null, l); input.setAttribute('aria-label', label); input.value = value; return input;
     }
-    function select(label, parent, values, value) {
+    function select(label, parent, values, value, { hideLabel = false } = {}) {
         const isToolbar = parent?.classList?.contains('vocab-toolbar') || parent?.classList?.contains('vocab-import-controls');
         const wrap = node('div', null, parent, isToolbar ? 'vocab-field' : 'vocab-field vocab-field-row');
-        node('span', label, wrap, 'vocab-field-label');
+        if (!hideLabel) node('span', label, wrap, 'vocab-field-label');
         const container = node('div', null, wrap, 'vocab-dropdown');
 
         const hiddenSelect = node('select', null, container, 'vocab-hidden-select');
@@ -342,12 +342,12 @@ export function mountFlashcard({ host, activate }) {
         }
         renderStatus();
         const toolbar = node('div', null, host, 'vocab-toolbar');
-        const query = field('搜尋字卡集', toolbar, search); query.type = 'search'; query.placeholder = '字卡集名稱或內容';
+        const query = field('搜尋字卡集', toolbar, search, 'input', { hideLabel: true }); query.type = 'search'; query.placeholder = '搜尋字卡集名稱或內容';
         const scopeSelect = select('可見範圍', toolbar, [
             ['all', '全部字卡集'],
             ['mine', '我的字卡集'],
             ['public', '公開字卡集']
-        ], deckScope);
+        ], deckScope, { hideLabel: true });
         scopeSelect.onchange = () => { deckScope = scopeSelect.value; list(); };
         if (isLogged) {
             button(trash ? '返回字卡集' : '已刪除', toolbar, () => { trash = !trash; render(); });
@@ -468,8 +468,8 @@ export function mountFlashcard({ host, activate }) {
         for (const key of ['mastered', 'learning', 'new']) { const segment = node('span', null, track, key); segment.style.width = `${counts[key] / counts.total * 100}%`; }
         const toolbar = node('div', null, host, 'vocab-toolbar');
         node('h2', `單字（${deck.cards.length}）`, toolbar);
-        const filter = select('單字範圍', toolbar, [['all', '全部'], ['starred', '已標星號'], ['new', '未學習'], ['learning', '正在學習'], ['mastered', '已精熟']], termFilter);
-        const query = field('搜尋單字', toolbar, termQuery); query.type = 'search';
+        const filter = select('單字範圍', toolbar, [['all', '全部'], ['starred', '已標星號'], ['new', '未學習'], ['learning', '正在學習'], ['mastered', '已精熟']], termFilter, { hideLabel: true });
+        const query = field('搜尋單字', toolbar, termQuery, 'input', { hideLabel: true }); query.type = 'search'; query.placeholder = '搜尋單字';
         const terms = node('div', null, host, 'vocab-terms');
         function rows() {
             terms.replaceChildren();

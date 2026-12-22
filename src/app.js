@@ -1472,6 +1472,7 @@ function stopTimer() {
 // Catalog loading is separate from bank navigation and management state.
 async function fetchQuizList() {
     const request = ++catalogRequest, uid = auth.currentUser?.uid, page = libraryPage;
+    if (!Object.keys(catalogData).length) bankLibrary.setLoading(true);
     try {
         const data = await readCatalog();
         if (request !== catalogRequest || uid !== auth.currentUser?.uid || page !== libraryPage) return;
@@ -2092,7 +2093,7 @@ sendQuestionBtn.addEventListener('click', async () => {
             config: {
                 systemInstruction,
             },
-            model: 'gemini-2.5-flash-lite',
+            model: 'gemini-helium',
             apiKey: fallbackKey,
             signal: currentAbortController.signal,
             onStart: () => {

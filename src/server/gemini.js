@@ -1,6 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 
-const DEFAULT_MODEL = 'gemini-2.5-flash-lite';
+const DEFAULT_MODEL = 'gemini-helium';
 
 export function getApiKey() {
     return process.env.GEMINI_API_KEY || '';
@@ -38,7 +38,7 @@ export async function POST(req) {
         }
 
         let model = body.model || process.env.GEMINI_MODEL || DEFAULT_MODEL;
-        if (model === 'gemini-flash-lite-latest') model = DEFAULT_MODEL;
+        if (model === 'gemini-flash-lite-latest' || model === 'gemini-2.5-flash-lite') model = DEFAULT_MODEL;
 
         const contents = body.contents || [{ role: 'user', parts: [{ text: body.prompt || '' }] }];
         const config = { ...body.config };
@@ -102,7 +102,7 @@ export async function handleNodeGeminiStream(req, res) {
         }
 
         let model = body.model || process.env.GEMINI_MODEL || DEFAULT_MODEL;
-        if (model === 'gemini-flash-lite-latest') model = DEFAULT_MODEL;
+        if (model === 'gemini-flash-lite-latest' || model === 'gemini-2.5-flash-lite') model = DEFAULT_MODEL;
 
         const contents = body.contents || [{ role: 'user', parts: [{ text: body.prompt || '' }] }];
         const config = { ...body.config };

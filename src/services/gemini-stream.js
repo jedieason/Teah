@@ -19,7 +19,7 @@ function buildDirectPayload({ contents, config }) {
 export async function streamGemini({
     contents,
     config,
-    model = 'gemini-2.5-flash-lite',
+    model = 'gemini-helium',
     apiKey,
     signal,
     onDelta,
@@ -64,7 +64,7 @@ export async function streamGemini({
 
     // 2. Fall back to upstream Gemini SSE streaming if static host or server endpoint unavailable
     if (useDirect) {
-        const targetModel = model === 'gemini-flash-lite-latest' ? 'gemini-2.5-flash-lite' : (model || 'gemini-2.5-flash-lite');
+        const targetModel = (model === 'gemini-flash-lite-latest' || model === 'gemini-2.5-flash-lite') ? 'gemini-helium' : (model || 'gemini-helium');
         const directUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
         const directBody = buildDirectPayload({ contents, config });
 
@@ -147,7 +147,7 @@ export async function streamGemini({
                     if (!jsonStr) continue;
                     try {
                         const parsed = JSON.parse(jsonStr);
-                        const delta = parsed.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('');
+                        const delta = parsed.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text || '').join('');
                         handleDelta(delta);
                     } catch {}
                 }
@@ -170,7 +170,7 @@ export async function streamGemini({
             if (jsonStr) {
                 try {
                     const parsed = JSON.parse(jsonStr);
-                    const delta = parsed.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('');
+                    const delta = parsed.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text || '').join('');
                     handleDelta(delta);
                 } catch {}
             }
