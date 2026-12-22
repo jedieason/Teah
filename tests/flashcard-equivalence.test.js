@@ -260,3 +260,33 @@ test('reordered lines, numbered lists, and comma-separated items count as correc
     assert.equal((await grade('1. 5 mg\n2. 10 mg', '10 mg\n50 mg', 'smart', never)).correct, false);
     assert.equal((await grade('5 mg, 50 g', '50 mg, 5 g', 'exact', never)).correct, false);
 });
+
+test('spellingFeedback aligns reordered multiline items and ignores numbered list prefixes', async () => {
+    const { spellingFeedback } = await import('../src/features/flashcard/model.js');
+    const expected = [
+        '1. Mucosal & submucosal inflammation',
+        '2. Diffuse crypt distortion',
+        '3. Broad-based ulcers and pseudopolyps',
+        '4. Neutrophilic cryptitis, crypt abscess',
+        '5. Basal plasmacytosis',
+        '6. Paneth cell metaplasia (focal)'
+    ].join('\n');
+    const response = [
+        'diffuse distorted crypt',
+        'broad ulceration and polyposis',
+        'mucosal & submucosal inflammation',
+        'basal plasmacytosis',
+        'neutrophilic ductitis and abscess'
+    ].join('\n');
+
+    const diff = spellingFeedback(response, expected);
+    const wrongResp = diff.response.filter(p => p.incorrect).map(p => p.text).join(' ');
+    const wrongExp = diff.expected.filter(p => p.incorrect).map(p => p.text).join(' ');
+
+    assert.ok(!wrongResp.includes('basal'), 'exact matched reordered line "basal plasmacytosis" must not be marked wrong');
+    assert.ok(!wrongResp.includes('plasmacytosis'), 'exact matched reordered line "basal plasmacytosis" must not be marked wrong');
+    assert.ok(!wrongResp.includes('mucosal'), 'matched line "mucosal & submucosal inflammation" must not be marked wrong');
+    assert.ok(!wrongExp.includes('Basal plasmacytosis'), 'matched expected line "5. Basal plasmacytosis" must not be marked wrong');
+    assert.ok(!wrongExp.includes('1.'), 'numbered list prefix should not be marked wrong');
+    assert.ok(wrongExp.includes('Paneth cell metaplasia'), 'missing line must still be highlighted');
+});

@@ -903,108 +903,213 @@ export function spellingFeedback(response, expected) {
 
     const splitTokens = text => text.match(/[\p{L}\p{N}]+|[^\S\r\n]+|\r?\n|[^\p{L}\p{N}\s]+/gu) || [];
     const isWord = t => /[\p{L}\p{N}]/u.test(t);
-
-    const tokA = splitTokens(rawA);
-    const tokB = splitTokens(rawB);
-
-    if (tokA.length <= 1 && tokB.length <= 1) {
-        const cd = charDiff(rawA, rawB);
-        return { response: cd.partsA, expected: cd.partsB, distance: cd.distance };
-    }
-
-    const n = tokA.length, m = tokB.length;
-    const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
-    const same = (t1, t2) => t1.toLowerCase() === t2.toLowerCase();
-
-    for (let i = 1; i <= n; i++) {
-        for (let j = 1; j <= m; j++) {
-            if (same(tokA[i - 1], tokB[j - 1])) {
-                const w = isWord(tokA[i - 1]) ? (tokA[i - 1].length * 10) : 1;
-                dp[i][j] = dp[i - 1][j - 1] + w;
-            } else {
-                dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
-            }
-        }
-    }
-
-    let i = n, j = m;
-    const matchA = new Array(n).fill(false);
-    const matchB = new Array(m).fill(false);
-    while (i > 0 && j > 0) {
-        const w = isWord(tokA[i - 1]) ? (tokA[i - 1].length * 10) : 1;
-        if (same(tokA[i - 1], tokB[j - 1]) && dp[i][j] === dp[i - 1][j - 1] + w) {
-            matchA[i - 1] = true;
-            matchB[j - 1] = true;
-            i--; j--;
-        } else if (dp[i - 1][j] >= dp[i][j - 1]) {
-            i--;
-        } else {
-            j--;
-        }
-    }
-
-    let idxA = 0, idxB = 0;
-    const partsA = [], partsB = [];
-    let distance = 0;
-
     const pushPart = (list, text, incorrect) => {
         if (!text) return;
         if (list.at(-1)?.incorrect === incorrect) list.at(-1).text += text;
         else list.push({ text, incorrect });
     };
 
-    while (idxA < n || idxB < m) {
-        if (idxA < n && idxB < m && matchA[idxA] && matchB[idxB]) {
-            pushPart(partsA, tokA[idxA], false);
-            pushPart(partsB, tokB[idxB], false);
-            idxA++; idxB++;
-            continue;
+    const diffSequence = (strA, strB) => {
+        const tokA = splitTokens(strA);
+        const tokB = splitTokens(strB);
+
+        if (tokA.length <= 1 && tokB.length <= 1) {
+            const cd = charDiff(strA, strB);
+            return { response: cd.partsA, expected: cd.partsB, distance: cd.distance };
         }
-        const unA = [], unB = [];
-        while (idxA < n && !matchA[idxA]) unA.push(tokA[idxA++]);
-        while (idxB < m && !matchB[idxB]) unB.push(tokB[idxB++]);
 
-        const wordsA = unA.filter(isWord);
-        const wordsB = unB.filter(isWord);
+        const n = tokA.length, m = tokB.length;
+        const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+        const same = (t1, t2) => t1.toLowerCase() === t2.toLowerCase();
 
-        if (wordsA.length === 1 && wordsB.length === 1) {
-            const wA = wordsA[0], wB = wordsB[0];
-            const cd = charDiff(wA, wB);
-            if (cd.distance <= Math.max(2, Math.floor(Math.max(wA.length, wB.length) * 0.45))) {
-                const wIdxA = unA.indexOf(wA);
-                const wIdxB = unB.indexOf(wB);
-
-                const preA = unA.slice(0, wIdxA).join('');
-                const preB = unB.slice(0, wIdxB).join('');
-                if (preA) pushPart(partsA, preA, false);
-                if (preB) { pushPart(partsB, preB, preA !== preB); distance += preB.length; }
-
-                cd.partsA.forEach(p => pushPart(partsA, p.text, p.incorrect));
-                cd.partsB.forEach(p => pushPart(partsB, p.text, p.incorrect));
-                distance += cd.distance;
-
-                const postA = unA.slice(wIdxA + 1).join('');
-                const postB = unB.slice(wIdxB + 1).join('');
-                if (postA) pushPart(partsA, postA, false);
-                if (postB) { pushPart(partsB, postB, postA !== postB); distance += postB.length; }
-                continue;
+        for (let i = 1; i <= n; i++) {
+            for (let j = 1; j <= m; j++) {
+                if (same(tokA[i - 1], tokB[j - 1])) {
+                    const w = isWord(tokA[i - 1]) ? (tokA[i - 1].length * 10) : 1;
+                    dp[i][j] = dp[i - 1][j - 1] + w;
+                } else {
+                    dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
+                }
             }
         }
 
-        if (unA.length === 1 && /^\s+$/.test(unA[0]) && unB.length >= 1 && !isWord(unB.join(''))) {
-            pushPart(partsA, unA[0], false);
-            pushPart(partsB, unB.join(''), true);
-            distance += unB.join('').length;
-            continue;
+        let i = n, j = m;
+        const matchA = new Array(n).fill(false);
+        const matchB = new Array(m).fill(false);
+        while (i > 0 && j > 0) {
+            const w = isWord(tokA[i - 1]) ? (tokA[i - 1].length * 10) : 1;
+            if (same(tokA[i - 1], tokB[j - 1]) && dp[i][j] === dp[i - 1][j - 1] + w) {
+                matchA[i - 1] = true;
+                matchB[j - 1] = true;
+                i--; j--;
+            } else if (dp[i - 1][j] >= dp[i][j - 1]) {
+                i--;
+            } else {
+                j--;
+            }
         }
 
-        const strA = unA.join('');
-        const strB = unB.join('');
-        if (strA) { pushPart(partsA, strA, true); distance += strA.length; }
-        if (strB) { pushPart(partsB, strB, true); distance += strB.length; }
+        let idxA = 0, idxB = 0;
+        const partsA = [], partsB = [];
+        let distance = 0;
+
+        while (idxA < n || idxB < m) {
+            if (idxA < n && idxB < m && matchA[idxA] && matchB[idxB]) {
+                pushPart(partsA, tokA[idxA], false);
+                pushPart(partsB, tokB[idxB], false);
+                idxA++; idxB++;
+                continue;
+            }
+            const unA = [], unB = [];
+            while (idxA < n && !matchA[idxA]) unA.push(tokA[idxA++]);
+            while (idxB < m && !matchB[idxB]) unB.push(tokB[idxB++]);
+
+            const wordsA = unA.filter(isWord);
+            const wordsB = unB.filter(isWord);
+
+            if (wordsA.length === 1 && wordsB.length === 1) {
+                const wA = wordsA[0], wB = wordsB[0];
+                const cd = charDiff(wA, wB);
+                if (cd.distance <= Math.max(2, Math.floor(Math.max(wA.length, wB.length) * 0.45))) {
+                    const wIdxA = unA.indexOf(wA);
+                    const wIdxB = unB.indexOf(wB);
+
+                    const preA = unA.slice(0, wIdxA).join('');
+                    const preB = unB.slice(0, wIdxB).join('');
+                    if (preA) pushPart(partsA, preA, false);
+                    if (preB) { pushPart(partsB, preB, preA !== preB); distance += preB.length; }
+
+                    cd.partsA.forEach(p => pushPart(partsA, p.text, p.incorrect));
+                    cd.partsB.forEach(p => pushPart(partsB, p.text, p.incorrect));
+                    distance += cd.distance;
+
+                    const postA = unA.slice(wIdxA + 1).join('');
+                    const postB = unB.slice(wIdxB + 1).join('');
+                    if (postA) pushPart(partsA, postA, false);
+                    if (postB) { pushPart(partsB, postB, postA !== postB); distance += postB.length; }
+                    continue;
+                }
+            }
+
+            if (unA.length === 1 && /^\s+$/.test(unA[0]) && unB.length >= 1 && !isWord(unB.join(''))) {
+                pushPart(partsA, unA[0], false);
+                pushPart(partsB, unB.join(''), true);
+                distance += unB.join('').length;
+                continue;
+            }
+
+            const sA = unA.join('');
+            const sB = unB.join('');
+            if (sA) { pushPart(partsA, sA, true); distance += sA.length; }
+            if (sB) { pushPart(partsB, sB, true); distance += sB.length; }
+        }
+
+        return { response: partsA, expected: partsB, distance };
+    };
+
+    const linesA = rawA.split(/\r?\n/);
+    const linesB = rawB.split(/\r?\n/);
+    if (linesA.length > 1 && linesB.length > 1) {
+        const numberedRe = /^(\s*\d+[.)、]\s+)/;
+        const bulletRe = /^(\s*[-•*]\s+)/;
+        const splitPrefix = (lines) => {
+            const numCount = lines.filter(l => numberedRe.test(l)).length;
+            const bulCount = lines.filter(l => bulletRe.test(l)).length;
+            return lines.map(line => {
+                if (numCount >= 2 && numberedRe.test(line)) {
+                    const m = line.match(numberedRe);
+                    return { prefix: m[1], body: line.slice(m[1].length) };
+                }
+                if (bulCount >= 2 && bulletRe.test(line)) {
+                    const m = line.match(bulletRe);
+                    return { prefix: m[1], body: line.slice(m[1].length) };
+                }
+                return { prefix: '', body: line };
+            });
+        };
+        const pA = splitPrefix(linesA);
+        const pB = splitPrefix(linesB);
+
+        const lineScore = (aBody, bBody) => {
+            const ka = answerKey(aBody).replace(/\s/g, '');
+            const kb = answerKey(bBody).replace(/\s/g, '');
+            if (!ka || !kb) return 0;
+            if (ka === kb) return 1;
+            const wa = words(aBody);
+            const wb = words(bBody);
+            if (!wa.length || !wb.length) return 0;
+            const used = new Set();
+            let hits = 0;
+            for (const w1 of wa) {
+                for (let k = 0; k < wb.length; k++) {
+                    if (used.has(k)) continue;
+                    const w2 = wb[k];
+                    const sharedPrefix = w1.length >= 4 && w2.length >= 4 && w1.slice(0, 4) === w2.slice(0, 4);
+                    if (w1 === w2 || isPluralOrSingularMatch(w1, w2) || isMorphologyMatch(w1, w2) || sharedPrefix || (Math.min(w1.length, w2.length) >= 4 && levenshteinDistance(w1, w2) <= 2)) {
+                        used.add(k);
+                        hits++;
+                        break;
+                    }
+                }
+            }
+            return (2 * hits) / (wa.length + wb.length);
+        };
+
+        const candidates = [];
+        for (let i = 0; i < pA.length; i++) {
+            for (let j = 0; j < pB.length; j++) {
+                const score = lineScore(pA[i].body, pB[j].body);
+                if (score >= 0.35) candidates.push({ i, j, score });
+            }
+        }
+        candidates.sort((x, y) => y.score - x.score || Math.abs(x.i - x.j) - Math.abs(y.i - y.j));
+
+        const matchForA = new Map();
+        const matchForB = new Map();
+        for (const { i, j } of candidates) {
+            if (matchForA.has(i) || matchForB.has(j)) continue;
+            matchForA.set(i, j);
+            matchForB.set(j, i);
+        }
+
+        if (matchForA.size > 0) {
+            const lineDiffs = new Map();
+            let totalDistance = 0;
+            for (const [i, j] of matchForA.entries()) {
+                const d = diffSequence(pA[i].body, pB[j].body);
+                lineDiffs.set(i, d);
+                totalDistance += d.distance;
+            }
+
+            const partsA = [];
+            for (let i = 0; i < pA.length; i++) {
+                if (i > 0) pushPart(partsA, '\n', false);
+                if (matchForA.has(i)) {
+                    if (pA[i].prefix) pushPart(partsA, pA[i].prefix, false);
+                    lineDiffs.get(i).response.forEach(p => pushPart(partsA, p.text, p.incorrect));
+                } else {
+                    const full = linesA[i];
+                    if (full) { pushPart(partsA, full, true); totalDistance += full.length; }
+                }
+            }
+
+            const partsB = [];
+            for (let j = 0; j < pB.length; j++) {
+                if (j > 0) pushPart(partsB, '\n', false);
+                if (matchForB.has(j)) {
+                    if (pB[j].prefix) pushPart(partsB, pB[j].prefix, false);
+                    lineDiffs.get(matchForB.get(j)).expected.forEach(p => pushPart(partsB, p.text, p.incorrect));
+                } else {
+                    const full = linesB[j];
+                    if (full) { pushPart(partsB, full, true); totalDistance += full.length; }
+                }
+            }
+
+            return { response: partsA, expected: partsB, distance: totalDistance };
+        }
     }
 
-    return { response: partsA, expected: partsB, distance };
+    return diffSequence(rawA, rawB);
 }
 function planRound(session) {
     session.chunk++; session.chunkGoals = {}; session.roundSeen = [];
