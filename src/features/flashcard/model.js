@@ -11,6 +11,26 @@ export const plainText = value => String(value ?? '').replace(/\*\*(.+?)\*\*|__(
 
 const isCJK = ch => /[\u4e00-\u9fa5\u3040-\u30ff]/.test(ch);
 
+export function stripListPrefixes(text) {
+    const raw = String(text ?? '');
+    const lines = raw.split(/\r?\n/);
+    if (lines.length < 2) return raw;
+    const numberedRe = /^\s*\d+[.)、](?:\s+|$)/;
+    const bulletRe = /^\s*[-•*]\s+/;
+    const numberedCount = lines.filter(l => numberedRe.test(l)).length;
+    const bulletCount = lines.filter(l => bulletRe.test(l)).length;
+    if (numberedCount < 2 && bulletCount < 2) return raw;
+    return lines
+        .map(line => {
+            let next = line;
+            if (numberedCount >= 2) next = next.replace(numberedRe, '');
+            if (bulletCount >= 2) next = next.replace(bulletRe, '');
+            return next.trim();
+        })
+        .filter(Boolean)
+        .join('\n');
+}
+
 export function expandParentheses(text) {
     const raw = String(text ?? '');
     const regex = /\([^()]*\)|（[^（）]*）|\[[^\[\]]*\]|【[^【】]*】|\{[^{}]*\}|｛[^｛｝]*｝|〔[^〔〕]*〕|〖[^〖〗]*〗|〈[^〈〉]*〉/g;
@@ -33,13 +53,13 @@ export function expandParentheses(text) {
     const tail = raw.slice(lastIndex);
     const results = variants.map(v => {
         const needsSpace = tail && v && !v.endsWith(' ') && !tail.startsWith(' ') && !isCJK(v.slice(-1)) && !isCJK(tail.slice(0, 1));
-        return (v + (needsSpace ? ' ' : '') + tail).replace(/\s+/g, ' ').trim();
+        return (v + (needsSpace ? ' ' : '') + tail).replace(/[^\S\r\n]+/g, ' ').replace(/ *\r?\n */g, '\n').trim();
     }).filter(Boolean);
     return [...new Set(results.length ? results : [raw])];
 }
 
 export function answerKey(value) {
-    let s = normalize(plainText(value));
+    let s = normalize(stripListPrefixes(plainText(value)));
     s = s.replace(/["'“”‘’`「」『』‚„]/g, '');
     s = s.replace(/[，,、;；…~～〜—–·・•〈〉‹›«»\(\)（）\[\]【】\{\}｛｝〔〕〖〗《》!?！？]/g, ' ');
     s = s.replace(/(?<!\d):|:(?!\d)|：/g, ' ');
@@ -53,7 +73,7 @@ export function answerKey(value) {
 }
 
 export const exactKey = value => answerKey(value).replace(/\s/gu, '');
-export const words = value => plainText(value)
+export const words = value => stripListPrefixes(plainText(value))
     .replace(/(?<=[\u4e00-\u9fa5])([與和及或、，；])(?=[\u4e00-\u9fa5])/gu, ' ')
     .normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
 const oppositions = [
@@ -67,8 +87,8 @@ const oppositions = [
 const sorted = list => [...list].sort().join('|');
 
 export function criticalConflict(reference, candidate) {
-    const r = plainText(reference).normalize('NFKC').toLowerCase();
-    const c = plainText(candidate).normalize('NFKC').toLowerCase();
+    const r = stripListPrefixes(plainText(reference)).normalize('NFKC').toLowerCase();
+    const c = stripListPrefixes(plainText(candidate)).normalize('NFKC').toLowerCase();
     const rw = words(r), cw = words(c);
     const numbers = text => text.match(/(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?/g) || [];
     if (sorted(numbers(r)) !== sorted(numbers(c))) return 'number';
@@ -143,6 +163,43 @@ export function levenshteinDistance(s1, s2) {
     return curr[b.length];
 }
 
+function isOneTransposition(a, b) {
+    if (!a || !b || a.length !== b.length || a.length < 3) return false;
+    let first = -1;
+    for (let i = 0; i < a.length; i++) {
+        if (a[i] === b[i]) continue;
+        if (first === -1) { first = i; continue; }
+        if (i === first + 1 && a[first] === b[i] && a[i] === b[first]) {
+            return a.slice(i + 1) === b.slice(i + 1);
+        }
+        return false;
+    }
+    return false;
+}
+
+function isMorphologyMatch(a, b) {
+    if (!a || !b) return false;
+    const norm = w => w.replace(/(?:ations?)$/u, 'ate');
+    const na = norm(a), nb = norm(b);
+    return na.length >= 6 && na === nb;
+}
+
+export function isReorderedExactMatch(reference, candidate) {
+    if (!reference || !candidate) return false;
+    if (criticalConflict(reference, candidate)) return false;
+    const refClean = stripListPrefixes(plainText(reference));
+    const candClean = stripListPrefixes(plainText(candidate));
+    const splitAndSort = (text, sep) => text.split(sep).map(s => answerKey(s).replace(/\s/g, '')).filter(Boolean).sort();
+    for (const sep of [/[\r\n]+|[;；]/, /[\r\n]+|[,，、;；]/]) {
+        const rParts = splitAndSort(refClean, sep);
+        const cParts = splitAndSort(candClean, sep);
+        if (rParts.length > 1 && rParts.length === cParts.length && rParts.every((p, i) => p === cParts[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
 export function matchTokens(tokensA, tokensB) {
     const strip = s => s.normalize('NFD').replace(/\p{M}/gu, '');
     const used = new Set();
@@ -152,7 +209,7 @@ export function matchTokens(tokensA, tokensB) {
         for (let j = 0; j < tokensB.length; j++) {
             if (used.has(j)) continue;
             const sb = strip(tokensB[j]);
-            if (sa === sb || isPluralOrSingularMatch(sa, sb) || (sa.length >= 4 && levenshteinDistance(sa, sb) <= 1)) {
+            if (sa === sb || isPluralOrSingularMatch(sa, sb) || isMorphologyMatch(sa, sb) || (sa.length >= 4 && (levenshteinDistance(sa, sb) <= 1 || isOneTransposition(sa, sb)))) {
                 used.add(j);
                 matches++;
                 break;
@@ -166,8 +223,8 @@ export function isPunctuationOrPluralMatch(reference, candidate) {
     if (!reference || !candidate) return false;
     if (criticalConflict(reference, candidate)) return false;
 
-    const refNorm = normalize(plainText(reference));
-    const candNorm = normalize(plainText(candidate));
+    const refNorm = normalize(stripListPrefixes(plainText(reference)));
+    const candNorm = normalize(stripListPrefixes(plainText(candidate)));
     const rKey = answerKey(refNorm).replace(/\s/g, '');
     const cKey = answerKey(candNorm).replace(/\s/g, '');
     if (!rKey || !cKey) return false;
@@ -233,14 +290,15 @@ export function approximateMatch(reference, candidate, grading = 'smart') {
     const level = gradingLevel(grading);
     if (level === 'exact') return null;
 
-    const refNorm = normalize(plainText(reference));
-    const candNorm = normalize(plainText(candidate));
+    const refNorm = normalize(stripListPrefixes(plainText(reference)));
+    const candNorm = normalize(stripListPrefixes(plainText(candidate)));
     const refKey = answerKey(reference).replace(/\s/g, '');
     const candKey = answerKey(candidate).replace(/\s/g, '');
     if (!refKey || !candKey) return null;
 
     if (criticalConflict(reference, candidate)) return null;
     if (refKey === candKey) return { match: true, reason: 'exact' };
+    if (isReorderedExactMatch(reference, candidate)) return { match: true, reason: 'reordered-lines', discrepancy: true };
 
     const strip = s => s.normalize('NFD').replace(/\p{M}/gu, '');
     const a = strip(refKey), b = strip(candKey);
@@ -265,8 +323,8 @@ export function approximateMatch(reference, candidate, grading = 'smart') {
     }
 
     // Multiline / clause reordering check
-    const rLines = reference.split(/[\r\n]+|[;；]/).map(s => s.trim()).filter(Boolean);
-    const cLines = candidate.split(/[\r\n]+|[;；]/).map(s => s.trim()).filter(Boolean);
+    const rLines = stripListPrefixes(reference).split(/[\r\n]+|[;；]/).map(s => s.trim()).filter(Boolean);
+    const cLines = stripListPrefixes(candidate).split(/[\r\n]+|[;；]/).map(s => s.trim()).filter(Boolean);
     if (rLines.length > 1 && cLines.length > 1 && rLines.length === cLines.length) {
         const usedLines = new Set();
         let matchedLines = 0;
@@ -350,7 +408,12 @@ export function gradeAnswer(input, answers, grading = 'exact') {
     if (!inputKeys.length) return false;
 
     if (level === 'exact') {
-        return inputKeys.some(key => allExpected.some(a => answerKey(a).replace(/\s/g, '') === key));
+        return inputVariants.some(inp => allExpected.some(exp => {
+            const expKey = answerKey(exp).replace(/\s/g, '');
+            const inpKey = answerKey(inp).replace(/\s/g, '');
+            if (!expKey || !inpKey) return false;
+            return (expKey === inpKey && !criticalConflict(exp, inp)) || isReorderedExactMatch(exp, inp);
+        }));
     }
 
     for (const exp of allExpected) {

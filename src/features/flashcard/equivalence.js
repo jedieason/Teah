@@ -1,4 +1,4 @@
-import { answerKey, plainText, expandParentheses, criticalConflict, approximateMatch, exactKey, isPunctuationOrPluralMatch } from './model.js';
+import { answerKey, plainText, expandParentheses, criticalConflict, approximateMatch, exactKey, isPunctuationOrPluralMatch, isReorderedExactMatch } from './model.js';
 import { gradingLevel } from './grading-options.js';
 import { inferEquivalence } from './equivalence-client.js';
 import { terminologyComparison } from './terminology.js';
@@ -48,6 +48,9 @@ export async function gradeEquivalence({ prompt = '', expected, aliases = [], re
                 if (exactKey(exp) === inpKey && !criticalConflict(exp, inp)) {
                     const hasDiff = plainText(response).trim() !== plainText(exp).trim();
                     return verdict('correct', 'exact', { discrepancy: hasDiff, bestExpected: exp });
+                }
+                if (isReorderedExactMatch(exp, inp)) {
+                    return verdict('correct', 'reordered', { discrepancy: true, bestExpected: exp });
                 }
             }
         }

@@ -219,3 +219,44 @@ test('retyping criteria uses session grading and spelling diff identifies mismat
     assert.ok(screenshotDiff.response.filter(p => p.incorrect).every(isPunctOrS));
     assert.ok(screenshotDiff.expected.filter(p => p.incorrect).every(isPunctOrS));
 });
+
+test('reordered lines, numbered lists, and comma-separated items count as correct in both exact and smart modes', async () => {
+    const { gradeAnswer } = await import('../src/features/flashcard/model.js');
+    const never = () => { throw new Error('Reordered match should resolve without model'); };
+
+    const numberedExpected = [
+        '1. Lobular necroinflammatory activity: lobular inflammation with lymphocyte infiltration, hepatocyte necrosis, lobular disarray, rosette formation',
+        '2. Hepatocyte swelling and giant cell transformation',
+        '3. Intrahepatic and canalicular cholestasis',
+        '4. (Mild portal inflammation)'
+    ].join('\n');
+
+    // Exact wording with reversed line order and omitted list numbers / optional parenthetical
+    const reorderedExact = [
+        'Intrahepatic and canalicular cholestasis',
+        'Hepatocyte swelling and giant cell transformation',
+        'Lobular necroinflammatory activity: lobular inflammation with lymphocyte infiltration, lobular disarray, hepatocyte necrosis, rosette formation'
+    ].join('\n');
+    assert.equal((await grade(numberedExpected, reorderedExact, 'exact', never)).correct, true);
+    assert.equal((await grade(numberedExpected, reorderedExact, 'smart', never)).correct, true);
+    assert.equal(gradeAnswer(reorderedExact, [numberedExpected], 'exact'), true);
+    assert.equal(gradeAnswer(reorderedExact, [numberedExpected], 'smart'), true);
+
+    // User screenshot case: reversed items, wrapped line, transposition typo (inflammaiton), morphology (infiltrate/infiltration)
+    const screenshotResponse = [
+        'Lobular necroinflammatory activity: lobular inflammaiton with lymphocyte infiltrate, lobular disarray,',
+        'hepatocyte necrosis, rosette formation',
+        'intrahepatic and canalicular cholestasis',
+        'hepatocyte swelling and giant cell transformation'
+    ].join('\n');
+    assert.equal((await grade(numberedExpected, screenshotResponse, 'smart', never)).correct, true);
+    assert.equal(gradeAnswer(screenshotResponse, [numberedExpected], 'smart'), true);
+
+    // Simple reversed comma / Chinese enumeration lists in exact mode
+    assert.equal((await grade('A, B, C', 'C, B, A', 'exact', never)).correct, true);
+    assert.equal((await grade('肝細胞壞死、膽汁鬱積', '膽汁鬱積、肝細胞壞死', 'exact', never)).correct, true);
+
+    // Real numeric conflicts inside numbered lists must still be rejected
+    assert.equal((await grade('1. 5 mg\n2. 10 mg', '10 mg\n50 mg', 'smart', never)).correct, false);
+    assert.equal((await grade('5 mg, 50 g', '50 mg, 5 g', 'exact', never)).correct, false);
+});
