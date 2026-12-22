@@ -75,44 +75,105 @@ registerOutboxHandler('flashcard', async item => {
         throw error;
     }
 });
-export async function loadDecks() {
+const DECKS_TTL_MS = 30000;
+const STUDY_TTL_MS = 30000;
+let lastDecksSync = { uid: null, at: 0, decks: null, pending: 0 };
+let inFlightDecks = { uid: null, promise: null };
+const lastStudySync = new Map();
+const inFlightStudy = new Map();
+
+function applyPendingDecks(userDecks, publicDecks, items) {
+    for (const item of items) {
+        if (item.payload.op === 'deck') {
+            const d = item.payload.deck;
+            userDecks[d.id] = d;
+            if (d.isPublic && !d.deletedAt) publicDecks[d.id] = d;
+            else delete publicDecks[d.id];
+        }
+    }
+    return { ...publicDecks, ...userDecks };
+}
+
+export async function loadCachedDecks() {
     const uid = auth.currentUser?.uid;
-    let userDecks = {}, publicDecks = {}, remote = false, error = '', items = [];
     if (uid) {
-        userDecks = await readCache(uid, 'sets') || {};
-        publicDecks = await readCache(uid, 'publicSets') || {};
-        try {
-            const [userSnap, publicSnap] = await Promise.all([
-                get(ref(database, `flashcard/${uid}/sets`)),
-                get(ref(database, 'flashcard/publicSets')).catch(() => null)
+        const [cachedUser, cachedPublic, items] = await Promise.all([
+            readCache(uid, 'sets'),
+            readCache(uid, 'publicSets'),
+            pending(uid)
+        ]);
+        ensure(uid);
+        const userDecks = { ...(cachedUser || {}) };
+        const publicDecks = { ...(cachedPublic || {}) };
+        const combined = applyPendingDecks(userDecks, publicDecks, items);
+        return { decks: combined, remote: false, error: '', pending: items.length };
+    }
+    const publicDecks = await readCache('public', 'publicSets') || {};
+    return { decks: { ...publicDecks }, remote: false, error: '', pending: 0 };
+}
+
+export async function loadDecks({ force = false } = {}) {
+    const uid = auth.currentUser?.uid || null;
+    if (!force && lastDecksSync.uid === uid && lastDecksSync.decks && Date.now() - lastDecksSync.at < DECKS_TTL_MS) {
+        if (!uid) return { decks: { ...lastDecksSync.decks }, remote: true, error: '', pending: 0 };
+        const items = await pending(uid);
+        ensure(uid);
+        const userDecks = { ...(await readCache(uid, 'sets') || {}) };
+        const publicDecks = { ...(await readCache(uid, 'publicSets') || {}) };
+        const combined = applyPendingDecks(userDecks, publicDecks, items);
+        return { decks: combined, remote: true, error: '', pending: items.length };
+    }
+    if (!force && inFlightDecks.promise && inFlightDecks.uid === uid) {
+        return inFlightDecks.promise;
+    }
+    const run = (async () => {
+        let userDecks = {}, publicDecks = {}, remote = false, error = '', items = [];
+        if (uid) {
+            const [cachedUser, cachedPublic, pendingItems] = await Promise.all([
+                readCache(uid, 'sets'),
+                readCache(uid, 'publicSets'),
+                pending(uid)
             ]);
             ensure(uid);
-            if (userSnap) { userDecks = userSnap.val() || {}; remote = true; }
-            if (publicSnap && publicSnap.exists()) { publicDecks = publicSnap.val() || {}; }
-        } catch (e) { error = /permission/i.test(e.code || e.message) ? 'Firebase 尚未允許 Flashcard 存取；目前使用此裝置的資料。' : '目前使用此裝置的資料。'; }
-        ensure(uid);
-        items = await pending(uid); ensure(uid);
-        for (const item of items) {
-            if (item.payload.op === 'deck') {
-                const d = item.payload.deck;
-                userDecks[d.id] = d;
-                if (d.isPublic && !d.deletedAt) publicDecks[d.id] = d;
-                else delete publicDecks[d.id];
-            }
+            userDecks = { ...(cachedUser || {}) };
+            publicDecks = { ...(cachedPublic || {}) };
+            items = pendingItems;
+            try {
+                const [userSnap, publicSnap] = await Promise.all([
+                    get(ref(database, `flashcard/${uid}/sets`)),
+                    get(ref(database, 'flashcard/publicSets')).catch(() => null)
+                ]);
+                ensure(uid);
+                if (userSnap) { userDecks = userSnap.val() || {}; remote = true; }
+                if (publicSnap && publicSnap.exists()) { publicDecks = publicSnap.val() || {}; }
+            } catch (e) { error = /permission/i.test(e.code || e.message) ? 'Firebase 尚未允許 Flashcard 存取；目前使用此裝置的資料。' : '目前使用此裝置的資料。'; }
+            ensure(uid);
+            items = await pending(uid); ensure(uid);
+            const combined = applyPendingDecks(userDecks, publicDecks, items);
+            await Promise.all([
+                cache(uid, 'sets', userDecks),
+                cache(uid, 'publicSets', publicDecks)
+            ]);
+            ensure(uid);
+            if (remote) lastDecksSync = { uid, at: Date.now(), decks: combined, pending: items.length };
+            return { decks: combined, remote, error, pending: items.length };
+        } else {
+            publicDecks = await readCache('public', 'publicSets') || {};
+            try {
+                const publicSnap = await get(ref(database, 'flashcard/publicSets')).catch(() => null);
+                if (publicSnap && publicSnap.exists()) { publicDecks = publicSnap.val() || {}; remote = true; }
+            } catch {}
+            await cache('public', 'publicSets', publicDecks);
+            if (remote) lastDecksSync = { uid: null, at: Date.now(), decks: publicDecks, pending: 0 };
+            return { decks: { ...publicDecks }, remote, error, pending: 0 };
         }
-        await cache(uid, 'sets', userDecks);
-        await cache(uid, 'publicSets', publicDecks);
-        ensure(uid);
-    } else {
-        publicDecks = await readCache('public', 'publicSets') || {};
-        try {
-            const publicSnap = await get(ref(database, 'flashcard/publicSets')).catch(() => null);
-            if (publicSnap && publicSnap.exists()) { publicDecks = publicSnap.val() || {}; remote = true; }
-        } catch {}
-        await cache('public', 'publicSets', publicDecks);
+    })();
+    inFlightDecks = { uid, promise: run };
+    try {
+        return await run;
+    } finally {
+        if (inFlightDecks.promise === run) inFlightDecks = { uid: null, promise: null };
     }
-    const combined = { ...publicDecks, ...userDecks };
-    return { decks: combined, remote, error, pending: items.length };
 }
 export async function saveDeck(draft, previous) {
     const uid = owner(), user = auth.currentUser;
@@ -124,11 +185,15 @@ export async function saveDeck(draft, previous) {
     const deck = prepareDeck({ ...authorFields, ...draft }, previous), decks = await readCache(uid, 'sets') || {}; ensure(uid);
     // Queue first: a failed local storage operation must not falsely report a successful save.
     await enqueue('flashcard', uid, { op: 'deck', deck, baseRevision: previous?.revision || 0 }); ensure(uid);
-    decks[deck.id] = deck; await cache(uid, 'sets', decks);
+    decks[deck.id] = deck;
     const publicDecks = await readCache(uid, 'publicSets') || {};
     if (deck.isPublic && !deck.deletedAt) publicDecks[deck.id] = deck;
     else delete publicDecks[deck.id];
-    await cache(uid, 'publicSets', publicDecks);
+    await Promise.all([
+        cache(uid, 'sets', decks),
+        cache(uid, 'publicSets', publicDecks)
+    ]);
+    lastDecksSync = { uid: null, at: 0, decks: null, pending: 0 };
     ensure(uid);
     return deck;
 }
@@ -136,24 +201,63 @@ export async function changeDeleted(deck, deleted) {
     const uid = owner(), next = { ...deck, revision: deck.revision + 1, updatedAt: Date.now() };
     if (deleted) next.deletedAt = next.updatedAt; else delete next.deletedAt;
     await enqueue('flashcard', uid, { op: 'deck', deck: next, baseRevision: deck.revision }); ensure(uid);
-    const decks = await readCache(uid, 'sets') || {}; decks[deck.id] = next;
-    await cache(uid, 'sets', decks);
-    const publicDecks = await readCache(uid, 'publicSets') || {};
+    const [cachedDecks, cachedPublic] = await Promise.all([
+        readCache(uid, 'sets'),
+        readCache(uid, 'publicSets')
+    ]);
+    const decks = cachedDecks || {}; decks[deck.id] = next;
+    const publicDecks = cachedPublic || {};
     if (next.isPublic && !deleted) publicDecks[next.id] = next;
     else delete publicDecks[next.id];
-    await cache(uid, 'publicSets', publicDecks);
+    await Promise.all([
+        cache(uid, 'sets', decks),
+        cache(uid, 'publicSets', publicDecks)
+    ]);
+    lastDecksSync = { uid: null, at: 0, decks: null, pending: 0 };
     return next;
 }
-export async function loadStudy(deckId) {
+export async function loadCachedStudy(deckId) {
     const uid = auth.currentUser?.uid;
     if (!uid) return (await readCache('public', `study:${deckId}`)) || {};
-    let study = await readCache(uid, `study:${deckId}`) || {};
-    try { const snapshot = await get(ref(database, `flashcard/${uid}/study/${deckId}`)); ensure(uid); study = snapshot.val() || {}; } catch { /* Durable local snapshot and pending operations remain usable. */ }
+    const [cached, items] = await Promise.all([
+        readCache(uid, `study:${deckId}`),
+        pending(uid)
+    ]);
     ensure(uid);
-    for (const item of await pending(uid)) if (item.payload.op === 'study' && item.payload.deckId === deckId) study = mergeStudy(study, item.payload.event, item.payload.session);
-    ensure(uid);
+    let study = cached || {};
+    for (const item of items) if (item.payload.op === 'study' && item.payload.deckId === deckId) study = mergeStudy(study, item.payload.event, item.payload.session);
     for (const [mode, session] of Object.entries(study.sessions || {})) study.sessions[mode] = hydrateSession(session);
-    await cache(uid, `study:${deckId}`, study); return study;
+    return study;
+}
+export async function loadStudy(deckId, { force = false } = {}) {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return (await readCache('public', `study:${deckId}`)) || {};
+    const cacheKey = `${uid}:${deckId}`;
+    const recent = lastStudySync.get(cacheKey);
+    if (!force && recent && Date.now() - recent < STUDY_TTL_MS) {
+        return loadCachedStudy(deckId);
+    }
+    if (!force && inFlightStudy.has(cacheKey)) {
+        return inFlightStudy.get(cacheKey);
+    }
+    const run = (async () => {
+        let study = await readCache(uid, `study:${deckId}`) || {};
+        let remote = false;
+        try { const snapshot = await get(ref(database, `flashcard/${uid}/study/${deckId}`)); ensure(uid); study = snapshot.val() || {}; remote = true; } catch { /* Durable local snapshot and pending operations remain usable. */ }
+        ensure(uid);
+        for (const item of await pending(uid)) if (item.payload.op === 'study' && item.payload.deckId === deckId) study = mergeStudy(study, item.payload.event, item.payload.session);
+        ensure(uid);
+        for (const [mode, session] of Object.entries(study.sessions || {})) study.sessions[mode] = hydrateSession(session);
+        await cache(uid, `study:${deckId}`, study);
+        if (remote) lastStudySync.set(cacheKey, Date.now());
+        return study;
+    })();
+    inFlightStudy.set(cacheKey, run);
+    try {
+        return await run;
+    } finally {
+        if (inFlightStudy.get(cacheKey) === run) inFlightStudy.delete(cacheKey);
+    }
 }
 export async function saveStudy(deckId, study, event = null, session = null) {
     const uid = auth.currentUser?.uid;
@@ -174,7 +278,10 @@ export async function clearDraft(deckId) { const uid = owner(); await storage('c
 export async function discardConflicts(deckId) {
     const uid = owner();
     for (const item of await pending(uid)) if ((item.payload.deck?.id || item.payload.deckId) === deckId) await storage('outbox', 'delete', item.id);
-    await storage('cache', 'delete', `flashcard:${uid}:study:${deckId}`); ensure(uid);
+    await storage('cache', 'delete', `flashcard:${uid}:study:${deckId}`);
+    lastDecksSync = { uid: null, at: 0, decks: null, pending: 0 };
+    lastStudySync.delete(`${uid}:${deckId}`);
+    ensure(uid);
 }
 export { flushOutbox };
 

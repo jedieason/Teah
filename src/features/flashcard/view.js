@@ -3,7 +3,7 @@ import { gradingOptions, isSmartGrading } from './grading-options.js';
 import { resetEquivalence } from './equivalence-client.js';
 import { auth } from '../../services/firebase.js';
 import { DEFAULT_OPTIONS, LEARN_VERSION, MAX_CARDS, id, clone, normalize, parseImport, detectLanguage, FLASHCARD_IMPORT_PROMPT, shuffled, projectStudy, progressCounts, createSession, submitAnswer, overrideCorrect, advanceSession, continueRound, sessionProgress, roundDone, writingHint, spellingFeedback, gradingFor, activityName, factKey, promptFor, answerFor, answersFor, gradeAnswer, findClosestAnswer, criticalConflict, approximateMatch, isPunctuationOrPluralMatch } from './model.js';
-import { loadDecks, saveDeck, loadStudy, saveStudy, newEvent, saveDraft, readDraft, clearDraft, changeDeleted, discardConflicts, flushOutbox, generateDeck, editDeckWithAI } from './service.js';
+import { loadDecks, loadCachedDecks, saveDeck, loadStudy, loadCachedStudy, saveStudy, newEvent, saveDraft, readDraft, clearDraft, changeDeleted, discardConflicts, flushOutbox, generateDeck, editDeckWithAI } from './service.js';
 import { sourceQuestions, MAX_GENERATION_INSTRUCTIONS, FLASHCARD_GLOSSARY_INSTRUCTIONS } from './generation.js';
 import { editingBatches } from './editing.js';
 import { isMobileFlash, bindMobileFlashSwipe, animateMobileFlashExit, resetMobileFlashSwipe } from './mobile-swipe.js';
@@ -31,7 +31,8 @@ export function mountFlashcard({ host, activate }) {
     let message = '', conflict = false, operation = 0, busy = false, timer = null, speechTimer = null, draftTimer = null, questionAt = Date.now(), trash = false;
     let preferred = { ...DEFAULT_OPTIONS, defaultLanguage: navigator.language || 'zh-TW' }, direction = 'term', search = '';
     let screen = '', termFilter = 'all', termQuery = '', deckScope = 'all';
-    let audioContext, progressWidths = [], learnProgressPosition = null, questionKey = '';
+    let audioContext, progressWidths = [], learnProgressPosition = null, questionKey = '', loadingDecks = false;
+    const deckSignature = map => Object.values(map || {}).map(d => `${d.id}:${d.revision || 0}:${d.updatedAt || 0}:${d.deletedAt || 0}:${d.isPublic ? 1 : 0}`).sort().join('|');
     let flashProgress = null;
     let speechGeneration = 0, pendingVoiceLoad = null, speechError = '';
     let generation = null, savingGeneration = false;
@@ -312,7 +313,7 @@ export function mountFlashcard({ host, activate }) {
             });
             button('重新載入雲端版本', resolve, async () => {
                 await discardConflicts(host.dataset.conflictDeck || deck?.id); conflict = false;
-                const result = await loadDecks(); decks = result.decks; deck = null; message = ''; phase = 'list'; render();
+                const result = await loadDecks({ force: true }); decks = result.decks; deck = null; message = ''; phase = 'list'; render();
             });
         }
         if (!owner && phase === 'editor') {
@@ -350,7 +351,14 @@ export function mountFlashcard({ host, activate }) {
         scopeSelect.onchange = () => { deckScope = scopeSelect.value; list(); };
         if (isLogged) {
             button(trash ? '返回字卡集' : '已刪除', toolbar, () => { trash = !trash; render(); });
-            button('重新同步', toolbar, async () => { await flushOutbox(); const result = await loadDecks(); decks = result.decks; message = result.error || (result.pending ? `${result.pending} 筆等待同步` : ''); render(); });
+            button('重新同步', toolbar, async () => {
+                message = '同步中…'; renderStatus();
+                await flushOutbox();
+                const result = await loadDecks({ force: true });
+                decks = result.decks;
+                message = result.error || (result.pending ? `${result.pending} 筆等待同步` : '');
+                render();
+            });
         }
         const grid = node('div', null, host, 'vocab-grid');
         function list() {
@@ -363,7 +371,7 @@ export function mountFlashcard({ host, activate }) {
                 return normalize(d.title + ' ' + (d.authorName || '') + ' ' + d.description + ' ' + d.cards.map(c => c.term + ' ' + c.definition).join(' ')).includes(normalize(search));
             }).sort((a, b) => b.updatedAt - a.updatedAt);
             if (!filtered.length) {
-                node('p', trash ? '沒有已刪除字卡集' : search ? '沒有符合的字卡集' : deckScope === 'mine' ? (isLogged ? '您尚未建立字卡集' : '登入後可查看您的私人字卡集') : deckScope === 'public' ? '尚無公開字卡集' : '尚無字卡集', grid, 'vocab-empty');
+                node('p', loadingDecks ? '載入字卡集…' : trash ? '沒有已刪除字卡集' : search ? '沒有符合的字卡集' : deckScope === 'mine' ? (isLogged ? '您尚未建立字卡集' : '登入後可查看您的私人字卡集') : deckScope === 'public' ? '尚無公開字卡集' : '尚無字卡集', grid, 'vocab-empty');
             }
             for (const d of filtered) {
                 const card = node('article', null, grid, 'vocab-deck');
@@ -391,8 +399,20 @@ export function mountFlashcard({ host, activate }) {
     }
     async function openDeck(deckId) {
         const ticket = ++operation; if (deck?.id !== deckId) { termFilter = 'all'; termQuery = ''; } deck = decks[deckId]; if (!deck) return;
-        study = await loadStudy(deckId); if (ticket !== operation) return;
+        const cachedStudy = await loadCachedStudy(deckId).catch(() => ({}));
+        if (ticket !== operation) return;
+        study = cachedStudy;
         phase = 'detail'; preferred = study.sessions?.learn?.options || preferred; message = ''; render();
+        loadStudy(deckId).then(fresh => {
+            if (ticket !== operation || phase !== 'detail' || deck?.id !== deckId) return;
+            const prevEvents = Object.keys(study?.events || {}).length;
+            const nextEvents = Object.keys(fresh?.events || {}).length;
+            const prevUpdated = study?.sessions?.learn?.updatedAt || 0;
+            const nextUpdated = fresh?.sessions?.learn?.updatedAt || 0;
+            study = fresh;
+            preferred = study.sessions?.learn?.options || preferred;
+            if (prevEvents !== nextEvents || prevUpdated !== nextUpdated) render();
+        }).catch(() => {});
     }
     function stats(parent, counts, written = false) {
         const wrap = node('div', null, parent, 'vocab-stats');
@@ -1740,8 +1760,43 @@ export function mountFlashcard({ host, activate }) {
         async open() {
             const ticket = ++operation; owner = auth.currentUser?.uid || null; activate();
             if (phase !== 'list' && deck && decks[deck.id]) { render(); return; }
-            phase = 'list'; message = '載入字卡集…'; render();
-            try { const result = await loadDecks(); if (ticket !== operation) return; decks = result.decks; message = result.error || (result.pending ? `${result.pending} 筆等待同步` : ''); render(); } catch (e) { report(e.message); }
+            phase = 'list';
+            const hasMemory = Object.keys(decks).length > 0;
+            if (!hasMemory) {
+                try {
+                    const cached = await loadCachedDecks();
+                    if (ticket !== operation) return;
+                    if (Object.keys(cached.decks).length > 0) {
+                        decks = cached.decks;
+                        loadingDecks = false;
+                        message = cached.pending ? `${cached.pending} 筆等待同步` : '';
+                    } else {
+                        loadingDecks = true;
+                        message = '載入字卡集…';
+                    }
+                } catch {
+                    loadingDecks = true;
+                    message = '載入字卡集…';
+                }
+            } else {
+                loadingDecks = false;
+            }
+            render();
+            try {
+                const prevSig = deckSignature(decks);
+                const prevMessage = message;
+                const wasLoading = loadingDecks;
+                const result = await loadDecks();
+                if (ticket !== operation) return;
+                loadingDecks = false;
+                decks = result.decks;
+                message = result.error || (result.pending ? `${result.pending} 筆等待同步` : '');
+                if (phase === 'list' && (wasLoading || deckSignature(decks) !== prevSig || message !== prevMessage)) render();
+            } catch (e) {
+                if (ticket !== operation) return;
+                loadingDecks = false;
+                if (!Object.keys(decks).length) report(e.message);
+            }
         },
         async generate(items) {
             console.log('[FlashcardGen] vocabulary.generate 執行', {
@@ -1790,6 +1845,16 @@ export function mountFlashcard({ host, activate }) {
             owner = auth.currentUser?.uid || null;
             activate();
             try {
+                if (deckId && !decks[deckId]) {
+                    const cached = await loadCachedDecks();
+                    if (ticket !== operation) return;
+                    if (Object.keys(cached.decks).length > 0) decks = cached.decks;
+                }
+                if (deckId && decks[deckId]) {
+                    await openDeck(deckId);
+                    void loadDecks().then(res => { decks = res.decks; }).catch(() => {});
+                    return;
+                }
                 const result = await loadDecks();
                 if (ticket !== operation) return;
                 decks = result.decks;
@@ -1800,6 +1865,6 @@ export function mountFlashcard({ host, activate }) {
                 }
             } catch (e) { report(e.message); }
         },
-        resetForUser(uid) { if (uid === owner) return; operation++; resetEquivalence(); generation?.abort(); generation = null; stop(); clearTimeout(draftTimer); dialog.close(); owner = uid || null; decks = {}; deck = null; study = {}; session = null; flash = null; draft = null; phase = 'list'; message = ''; conflict = false; preferred = { ...DEFAULT_OPTIONS, defaultLanguage: navigator.language || 'zh-TW' }; direction = 'term'; search = ''; termFilter = 'all'; termQuery = ''; deckScope = 'all'; screen = ''; questionKey = ''; if (!host.hidden) void this.open(); }
+        resetForUser(uid) { if (uid === owner) return; operation++; resetEquivalence(); generation?.abort(); generation = null; stop(); clearTimeout(draftTimer); dialog.close(); owner = uid || null; decks = {}; deck = null; study = {}; session = null; flash = null; draft = null; phase = 'list'; message = ''; conflict = false; loadingDecks = false; preferred = { ...DEFAULT_OPTIONS, defaultLanguage: navigator.language || 'zh-TW' }; direction = 'term'; search = ''; termFilter = 'all'; termQuery = ''; deckScope = 'all'; screen = ''; questionKey = ''; if (!host.hidden) void this.open(); }
     };
 }
