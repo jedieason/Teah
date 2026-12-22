@@ -2,7 +2,7 @@ import { gradeEquivalence } from './equivalence.js';
 import { gradingOptions, isSmartGrading } from './grading-options.js';
 import { resetEquivalence } from './equivalence-client.js';
 import { auth } from '../../services/firebase.js';
-import { DEFAULT_OPTIONS, LEARN_VERSION, MAX_CARDS, id, clone, normalize, parseImport, detectLanguage, FLASHCARD_IMPORT_PROMPT, shuffled, projectStudy, progressCounts, createSession, submitAnswer, overrideCorrect, advanceSession, continueRound, sessionProgress, roundDone, writingHint, writingSymbols, spellingFeedback, gradingFor, activityName, factKey, promptFor, answerFor, answersFor, gradeAnswer, findClosestAnswer, criticalConflict, approximateMatch, isPunctuationOrPluralMatch } from './model.js';
+import { DEFAULT_OPTIONS, LEARN_VERSION, MAX_CARDS, id, clone, normalize, parseImport, detectLanguage, FLASHCARD_IMPORT_PROMPT, shuffled, projectStudy, progressCounts, createSession, submitAnswer, overrideCorrect, advanceSession, continueRound, sessionProgress, roundDone, writingHint, spellingFeedback, gradingFor, activityName, factKey, promptFor, answerFor, answersFor, gradeAnswer, findClosestAnswer, criticalConflict, approximateMatch, isPunctuationOrPluralMatch } from './model.js';
 import { loadDecks, saveDeck, loadStudy, saveStudy, newEvent, saveDraft, readDraft, clearDraft, changeDeleted, discardConflicts, flushOutbox, generateDeck, editDeckWithAI } from './service.js';
 import { sourceQuestions, MAX_GENERATION_INSTRUCTIONS, FLASHCARD_GLOSSARY_INSTRUCTIONS } from './generation.js';
 import { editingBatches } from './editing.js';
@@ -31,7 +31,7 @@ export function mountFlashcard({ host, activate }) {
     let message = '', conflict = false, operation = 0, busy = false, timer = null, speechTimer = null, draftTimer = null, questionAt = Date.now(), trash = false;
     let preferred = { ...DEFAULT_OPTIONS, defaultLanguage: navigator.language || 'zh-TW' }, direction = 'term', search = '';
     let screen = '', termFilter = 'all', termQuery = '', deckScope = 'all';
-    let audioContext, progressWidths = [], learnProgressPosition = null, questionKey = '', symbolsKey = '', symbols = [];
+    let audioContext, progressWidths = [], learnProgressPosition = null, questionKey = '';
     let flashProgress = null;
     let speechGeneration = 0, pendingVoiceLoad = null, speechError = '';
     let generation = null, savingGeneration = false;
@@ -1087,16 +1087,6 @@ export function mountFlashcard({ host, activate }) {
                 input.value = q.draftResponse || '';
                 const b = node('button', written ? 'Answer' : '確認答案', actions, 'vocab-button vocab-primary'); b.type = 'submit'; b.setAttribute('aria-label', '確認答案'); b.setAttribute('form', form.id);
                 b.disabled = !input.value.trim(); input.oninput = () => { q.draftResponse = input.value; b.disabled = !input.value.trim(); };
-                const cacheKey = `${deck.id}:${deck.revision}:${q.direction}`;
-                if (symbolsKey !== cacheKey) { symbolsKey = cacheKey; symbols = writingSymbols(deck, q.direction); }
-                if (symbols.length) {
-                    const palette = node('div', null, form, 'vocab-symbols'); let upper = false; palette.setAttribute('aria-label', '特殊字元');
-                    const draw = () => {
-                        palette.replaceChildren();
-                        for (const char of symbols) { const value = upper ? char.toLocaleUpperCase() : char; button(value, palette, () => { input.setRangeText(value, input.selectionStart, input.selectionEnd, 'end'); input.dispatchEvent(new Event('input', { bubbles: true })); input.focus({ preventScroll: true }); }, 'vocab-symbol'); }
-                        if (symbols.some(char => char !== char.toLocaleUpperCase())) button(upper ? '小寫' : '大寫', palette, () => { upper = !upper; draw(); input.focus({ preventScroll: true }); }, 'vocab-link');
-                    }; draw();
-                }
                 form.onsubmit = e => { e.preventDefault(); if (!input.value.trim()) return; void action(() => answer(input.value)); };
                 const partial = q.type === 'spell' ? '' : writingHint(answerFor(card, q.direction));
                 if (partial) {
@@ -1810,6 +1800,6 @@ export function mountFlashcard({ host, activate }) {
                 }
             } catch (e) { report(e.message); }
         },
-        resetForUser(uid) { if (uid === owner) return; operation++; resetEquivalence(); generation?.abort(); generation = null; stop(); clearTimeout(draftTimer); dialog.close(); owner = uid || null; decks = {}; deck = null; study = {}; session = null; flash = null; draft = null; phase = 'list'; message = ''; conflict = false; preferred = { ...DEFAULT_OPTIONS, defaultLanguage: navigator.language || 'zh-TW' }; direction = 'term'; search = ''; termFilter = 'all'; termQuery = ''; deckScope = 'all'; screen = ''; questionKey = ''; symbolsKey = ''; symbols = []; if (!host.hidden) void this.open(); }
+        resetForUser(uid) { if (uid === owner) return; operation++; resetEquivalence(); generation?.abort(); generation = null; stop(); clearTimeout(draftTimer); dialog.close(); owner = uid || null; decks = {}; deck = null; study = {}; session = null; flash = null; draft = null; phase = 'list'; message = ''; conflict = false; preferred = { ...DEFAULT_OPTIONS, defaultLanguage: navigator.language || 'zh-TW' }; direction = 'term'; search = ''; termFilter = 'all'; termQuery = ''; deckScope = 'all'; screen = ''; questionKey = ''; if (!host.hidden) void this.open(); }
     };
 }
