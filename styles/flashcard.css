@@ -430,8 +430,8 @@ html.dark-mode .vocab-retype-notice { background:#292211; border-color:#5c4418; 
 .vocab-page[data-phase="learn"] .vocab-question-top > .vocab-icon:last-child { margin-left:0; }
 .vocab-page[data-phase="learn"] .vocab-question-top > .vocab-study-star { margin-left:auto; opacity:0; transition:opacity .15s; }
 .vocab-page[data-phase="learn"] .vocab-question-top > .vocab-study-star:is(:focus-visible,.starred),.vocab-page[data-phase="learn"] .vocab-question-top:hover > .vocab-study-star { opacity:1; }
-.vocab-page[data-phase="learn"] .vocab-prompt { font-size:20px; line-height:1.5; padding:0 0 32px; min-height:140px; }
-.vocab-page[data-phase="learn"] .vocab-question[data-type="written"] .vocab-prompt { min-height:142px; }
+.vocab-page[data-phase="learn"] .vocab-prompt { font-size:20px; line-height:1.5; padding:0 0 24px; min-height:72px; }
+.vocab-page[data-phase="learn"] .vocab-question[data-type="written"] .vocab-prompt { min-height:72px; }
 .vocab-page[data-phase="learn"] .vocab-written-form .vocab-field { gap:20px; }
 .vocab-page[data-phase="learn"] .vocab-written-form .vocab-field > span { font-size:14px; line-height:20px; font-weight:600; color:var(--v-muted); }
 .vocab-page[data-phase="learn"] .vocab-written-form :is(input,textarea) { min-height:56px; height:56px; width:100%; padding:16px; border:2px solid #d9dde8; border-radius:8px; background:transparent; color:inherit; font-size:16px; font-weight:400; line-height:20px; font-family:inherit; resize:vertical; }
@@ -447,7 +447,7 @@ html.dark-mode .vocab-retype-notice { background:#292211; border-color:#5c4418; 
 .vocab-page[data-phase="learn"] .vocab-primary:disabled { opacity:1; background:var(--v-soft); border-color:transparent; color:#d2d6e4; }
 .vocab-page[data-phase="learn"] .vocab-primary:hover:not(:disabled) { background:#323bd9; border-color:#323bd9; }
 .vocab-page[data-phase="learn"] .vocab-question[data-type="written"]:is(.is-correct,.is-wrong) { padding-bottom:56px; }
-.vocab-page[data-phase="learn"] .vocab-question[data-type="written"]:is(.is-correct,.is-wrong) .vocab-prompt { min-height:128px; }
+.vocab-page[data-phase="learn"] .vocab-question[data-type="written"]:is(.is-correct,.is-wrong) .vocab-prompt { min-height:56px; }
 .vocab-page[data-phase="learn"] .vocab-question[data-type="written"] .vocab-answer-result { position:relative; }
 .vocab-page[data-phase="learn"] .vocab-question[data-type="written"] .vocab-question-hint { margin:0 0 16px; font-size:16px; line-height:24px; font-weight:600; padding-right:130px; }
 .vocab-page[data-phase="learn"] .vocab-override { position:absolute; right:0; top:0; padding:0; font-size:14px; line-height:24px; font-weight:600; }
@@ -539,7 +539,7 @@ html.dark-mode .vocab-page[data-phase="learn"] .vocab-question[data-type="writte
     .vocab-page[data-phase="learn"] .vocab-round-state { font-size:11px; margin-bottom:14px; }
     .vocab-page[data-phase="learn"] .vocab-question { padding:0; border:0; border-radius:0; }
     .vocab-page[data-phase="learn"] .vocab-question-top { font-size:12px; margin-bottom:12px; }
-    .vocab-page[data-phase="learn"] .vocab-prompt { font-size:18px; line-height:1.65; min-height:92px; padding-bottom:28px; }
+    .vocab-page[data-phase="learn"] .vocab-prompt { font-size:18px; line-height:1.65; min-height:56px; padding-bottom:20px; }
     .vocab-page[data-phase="learn"] .vocab-question-hint { font-size:13px; margin-bottom:14px; }
     .vocab-page[data-phase="learn"] .vocab-choices { grid-template-columns:1fr; gap:12px; }
     .vocab-page[data-phase="learn"] .vocab-choice { font-size:16px; min-height:60px; padding:14px; }
@@ -600,7 +600,7 @@ html.dark-mode .vocab-pill-private { background:#37415133; color:#9ca3af; border
 
 @media(max-width:700px) {
     .vocab-page[data-phase="learn"] .vocab-study-header { margin:0 0 8px; }
-    .vocab-page[data-phase="learn"] .vocab-question[data-type="written"] .vocab-prompt { min-height:92px; }
+    .vocab-page[data-phase="learn"] .vocab-question[data-type="written"] .vocab-prompt { min-height:56px; }
     .vocab-page[data-phase="learn"] .vocab-question[data-type="written"]:is(.is-correct,.is-wrong) { padding-bottom:16px; }
     .vocab-page[data-phase="learn"] .vocab-question[data-type="written"] .vocab-question-hint { font-size:14px; padding-right:0; }
     .vocab-page[data-phase="learn"] .vocab-override { position:static; display:block; margin:12px 0 0; text-align:left; }
