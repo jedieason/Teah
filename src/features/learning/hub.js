@@ -1,4 +1,5 @@
-import { overview, section, empty, metric, progress } from './panels.js';
+import { section, empty, metric } from './panels.js';
+import { mountVillage } from './village/overview.js';
 import { diagnosticReport } from '../../services/diagnostics.js';
 import { auth, database, ref, get, set, update, signOut, deleteUser, reauthenticateWithPopup, googleProvider } from '../../services/firebase.js';
 import { learningState, loadLearning, savePreference } from '../../services/learning.js';
@@ -13,35 +14,28 @@ export function mountLearningHub({ host, activate, onNavigateHome, alert, curren
     const open = title => { dialog.classList.toggle('learning-panel', ['資料與隱私', '內容回報進度'].includes(title)); dialog.setAttribute('aria-label', title); dialog.replaceChildren(); const header = el('div', null, dialog); header.className = 'learning-header'; el('h2', title, header); button('關閉', header, () => dialog.close(), 'secondary-button'); dialog.showModal(); const body = el('div', null, dialog); body.className = 'panel-body'; return body; };
     const requireUser = () => { if (!auth.currentUser) { alert?.('請先登入以使用學習紀錄。'); return false; } return true; };
 
+    let disposeVillage;
+    const close = () => {
+        disposeVillage?.();
+        disposeVillage = null;
+        host?.replaceChildren();
+    };
     const renderPage = () => {
         if (!host) return;
-        host.replaceChildren();
-        const heading = el('header', null, host);
-        heading.className = 'learning-page-heading';
-        const titleGroup = el('div', null, heading);
-        el('h2', '學習總覽', titleGroup);
-        const actions = el('div', null, heading);
-        button('返回題庫', actions, () => onNavigateHome?.(), 'secondary-button');
-
-        const body = el('div', null, host);
-        body.className = 'panel-body';
-
+        close();
         if (!auth.currentUser) {
-            empty(body, '尚未登入', '請先登入 Google 帳號以記錄作答進度與查看學習統計。');
+            empty(host, '尚未登入', '請先登入 Google 帳號以記錄作答進度與查看學習統計。');
+            button('返回題庫', host, onNavigateHome);
             return;
         }
-        overview(body, learningState, Date.now());
+        disposeVillage = mountVillage(host, learningState.attempts, onNavigateHome);
     };
 
     const openLearning = async () => {
-        if (!requireUser()) {
-            renderPage();
-            activate?.();
-            return;
-        }
+        if (!requireUser()) return;
+        const uid = auth.currentUser.uid;
         await loadLearning();
-        renderPage();
-        activate?.();
+        if (auth.currentUser?.uid === uid) activate();
     };
     const openPrivacy = async () => {
         const body = open('資料與隱私');
@@ -129,5 +123,5 @@ export function mountLearningHub({ host, activate, onNavigateHome, alert, curren
         button('儲存筆記', actions, async () => { await savePreference(`note_${q.questionId}`, { text: input.value, questionId: q.questionId }); dialog.close(); }, 'primary-button');
     }); asIcon(notes, '個人筆記', '<rect x="5" y="3" width="15" height="18" rx="2"/><path d="M3 7h4M3 12h4M3 17h4M10 8h6M10 12h6M10 16h4"/>');
 
-    return { open: openLearning, render: renderPage };
+    return { open: openLearning, render: renderPage, close };
 }

@@ -77,11 +77,39 @@ try {
     assert.equal(await page.locator('.home-content').isVisible(), false);
     assert.equal(await page.locator('#homeLearning').getAttribute('aria-current'), 'page');
 
-    // Verify metrics and heatmap
-    const recentMetric = page.locator('#learningPage .panel-metric').filter({ hasText: '近 7 天作答' });
-    await recentMetric.waitFor();
-    assert.equal(await recentMetric.locator('strong').textContent(), '2');
-    assert.equal(await page.locator('#learningPage .panel-heatmap-grid').isVisible(), true);
+    // Both answers supply the village, regardless of accuracy. Viewing history never writes attempts.
+    const village = page.locator('#learningPage .village');
+    const resource = id => village.locator(`[data-act="${id}"] strong`).textContent();
+    assert.equal(await resource('food'), '32');
+    assert.equal(await resource('book'), '2');
+    assert.equal(await resource('people'), '6');
+    assert.match(await village.locator('.overview').textContent(), /50%/);
+    assert.equal(await village.locator('.bar').count(), 30);
+    assert.equal(await village.locator('.street').count(), 0);
+    await village.locator('canvas[data-ready], .flat-map').first().waitFor();
+    assert.equal(await village.locator('.village-tools').getByText('+1 題').count(), 0);
+    if (await village.locator('canvas[data-ready]').count()) {
+        await village.getByRole('button', { name: '村民視角' }).click();
+        assert.equal(await resource('food'), '32');
+        await village.getByRole('button', { name: '領地俯瞰' }).click();
+        await village.getByRole('button', { name: '拉近' }).click();
+        await village.getByRole('button', { name: '重設視角' }).click();
+    }
+    await village.locator('select').selectOption('7');
+    assert.equal(await village.locator('.bar').count(), 7);
+    await village.locator('.bar').first().click();
+    assert.equal(await resource('book'), '0');
+    await village.getByRole('button', { name: '回到今天' }).click();
+    assert.equal(await resource('book'), '2');
+    await village.getByRole('button', { name: '科目表現' }).click();
+    await village.locator('.by-sub').filter({ hasText: '藥理' }).click();
+    await village.getByRole('button', { name: '測驗紀錄' }).click();
+    assert.match(await village.locator('.session').first().textContent(), /1 \/ 2 答對/);
+    await village.getByRole('button', { name: '每日作答' }).click();
+    await village.getByRole('button', { name: '村莊回放' }).click();
+    await village.getByRole('button', { name: '暫停回放' }).click();
+    await village.getByRole('button', { name: '回到今天' }).click();
+    assert.equal(await page.evaluate(() => Object.keys(window.__testDatabase.learning['test-user'].attempts).length), 2);
 
     await mkdir('artifacts/qa', { recursive: true });
     await page.screenshot({ path: 'artifacts/qa/learning-mobile.png', fullPage: true });
@@ -89,6 +117,7 @@ try {
     // Verify "返回題庫" navigation works
     await page.locator('#learningPage').getByRole('button', { name: '返回題庫', exact: true }).click();
     assert.equal(await page.locator('#learningPage').isVisible(), false);
+    assert.equal(await village.count(), 0);
     assert.equal(await page.locator('.home-content').isVisible(), true);
     assert.equal(await page.locator('#homeLibrary').getAttribute('aria-current'), 'page');
 

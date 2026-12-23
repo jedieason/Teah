@@ -2680,6 +2680,7 @@ onAuthStateChanged(auth, async (user) => {
     vocabulary.resetForUser(user?.uid);
     questionSearch.resetForUser(user?.uid);
     bankLibrary.resetForUser();
+    if (libraryPage === 'learning') showLibraryPage('library');
     if (user) {
         await fetchUserProgressAndMistakes(user);
     } else {
@@ -2725,6 +2726,7 @@ let learningHub = null;
 const libraryLocations = { library: { folder: null, scroll: 0, query: '' }, archive: { folder: null, scroll: 0, query: '' }, collection: { scroll: 0 }, flashcard: { scroll: 0 }, learning: { scroll: 0 } };
 function showLibraryPage(page) {
     const old = libraryLocations[libraryPage];
+    if (libraryPage === 'learning' && page !== 'learning') learningHub?.close();
     if (page !== libraryPage) { old.scroll = window.scrollY; bankLibrary.stopManaging(); }
     if (['library', 'archive'].includes(libraryPage)) { old.folder = currentActiveFolder; old.query = document.getElementById('bankSearch').value; }
     libraryPage = page;
