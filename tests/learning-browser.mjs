@@ -89,6 +89,14 @@ try {
 
     // Both answers supply the village, regardless of accuracy. Viewing history never writes attempts.
     const village = page.locator('#learningPage .village');
+    assert.equal(await page.locator('.top-nav-tabs').isVisible(), false);
+    await page.setViewportSize({ width: 1820, height: 930 });
+    const bounds = await village.evaluate(el => {
+        const { x, y, right } = el.getBoundingClientRect();
+        return [x - document.querySelector('#siteSidebar').getBoundingClientRect().right, y, document.documentElement.clientWidth - right];
+    });
+    assert.deepEqual(bounds, [0, 0, 0]);
+    await page.setViewportSize({ width: 390, height: 844 });
     const resource = id => village.locator(`[data-act="${id}"] strong`).textContent();
     assert.equal(await resource('food'), '32');
     assert.equal(await resource('book'), '2');
@@ -122,21 +130,51 @@ try {
         await enter.click();
         assert.equal(await canvas.evaluate(el => el === document.activeElement), true);
         assert.equal(await first.isVisible(), true);
-        assert.equal(await village.getByRole('button', { name: '移動搖桿' }).isVisible(), true);
+        // A narrow desktop window is still a keyboard and mouse device.
+        assert.equal(await village.locator('[data-stick]').isVisible(), false);
+        assert.equal(await village.locator('[data-jump]').isVisible(), false);
+        assert.equal(await village.locator('.ledger').isVisible(), false);
+        assert.deepEqual(await canvas.boundingBox(), { x: 0, y: 0, width: 390, height: 844 });
+        await page.mouse.move(185, 414);
+        await page.mouse.move(222, 465);
         await page.keyboard.down('w');
         await page.keyboard.press('Space');
         await page.keyboard.press('v');
         await page.keyboard.up('w');
         assert.equal(await third.isVisible(), true);
+        await page.mouse.click(185, 400);
         await third.click();
         assert.equal(await first.isVisible(), true);
         await village.getByRole('button', { name: '回到廣場' }).click();
         await first.click();
         await page.keyboard.press('Escape');
         assert.equal(await enter.isVisible(), true);
+        await page.setViewportSize({ width: 390, height: 620 });
+        const scrollBeforeWalk = await page.evaluate(() => {
+            window.scrollTo(0, 90);
+            return window.scrollY;
+        });
+        assert.ok(scrollBeforeWalk > 0);
         await enter.click();
         assert.equal(await first.isVisible(), true);
+        await page.mouse.click(180, 395);
         await village.getByRole('button', { name: '領地俯瞰' }).click();
+        assert.equal(await village.locator('.ledger').isVisible(), true);
+        await page.waitForFunction(() => !document.pointerLockElement && !document.fullscreenElement);
+        await page.waitForFunction(y => window.scrollY === y, scrollBeforeWalk);
+        const touch = await context.newCDPSession(page);
+        await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 3 });
+        const target = await enter.boundingBox();
+        const point = { x: target.x + target.width / 2, y: target.y + target.height / 2 };
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await village.locator('[data-stick]').waitFor({ timeout: 4000 });
+        assert.equal(await village.locator('[data-stick]').isVisible(), true);
+        assert.equal(await village.locator('[data-jump]').isVisible(), true);
+        await page.keyboard.press('Escape');
+        await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+        await touch.detach();
+        await page.setViewportSize({ width: 390, height: 844 });
         assert.equal(await resource('food'), '32');
         assert.equal(await resource('people'), '6');
         await village.getByRole('button', { name: '拉近' }).click();
@@ -168,6 +206,7 @@ try {
     await page.locator('#learningPage').getByRole('button', { name: '返回題庫', exact: true }).click();
     assert.equal(await page.locator('#learningPage').isVisible(), false);
     assert.equal(await village.count(), 0);
+    assert.equal(await page.locator('.top-nav-tabs').isVisible(), true);
     assert.equal(await page.locator('.home-content').isVisible(), true);
     assert.equal(await page.locator('#homeLibrary').getAttribute('aria-current'), 'page');
 

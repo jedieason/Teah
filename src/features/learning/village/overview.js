@@ -65,10 +65,10 @@ export function mountVillage(host, attempts, home, catalog) {
         ]
             .map(([id, label]) => `<button type="button" data-act="${id}">${svg(id)}<span><small>${label}</small><strong></strong></span></button>`)
             .join('')}</div>
-        <div class="camera">${control('plus', '拉近', 'plus')}${control('minus', '拉遠', 'minus')}${control('perspective', '切換第一人稱', 'eye')}${control('center', '重設視角', 'center')}</div>
+        <div class="camera">${control('plus', '拉近', 'plus')}${control('minus', '拉遠', 'minus')}${control('perspective', '切換第一人稱', 'eye')}${control('center', '重設視角', 'center')}${control('leave', '領地俯瞰', 'overview')}</div>
         <div class="walk-controls">
             <button type="button" data-stick aria-label="移動搖桿"><span></span></button>
-            <span class="walk-keys">WASD 移動　拖曳轉頭　空白鍵跳躍　Shift 跑步　V 切換視角</span>
+            <span class="walk-keys"></span>
             <button type="button" data-jump aria-label="跳躍">${icon('jump')}</button>
         </div>
         <div class="overlay">
@@ -79,7 +79,7 @@ export function mountVillage(host, attempts, home, catalog) {
     </div>
     <div class="village-tools">
         <button data-act="home">${icon('prev')}返回題庫</button>
-        <button data-act="view" aria-pressed="false" disabled></button>
+        <button data-act="view" disabled>${icon('walk')}進入村莊</button>
         <button class="replay" data-act="replay"></button>
     </div>
     <div class="ledger"></div>`;
@@ -95,6 +95,7 @@ export function mountVillage(host, attempts, home, catalog) {
         zoom: 1,
         track: null,
         feed: false,
+        leave: () => enter(false),
         person: follow
     };
     let world,
@@ -176,13 +177,11 @@ export function mountVillage(host, attempts, home, catalog) {
     }
     function updateCamera() {
         el.classList.toggle('walking', state.walking);
-        action('view').innerHTML = state.walking ? icon('overview') + '領地俯瞰' : icon('walk') + '進入村莊';
-        action('view').setAttribute('aria-pressed', state.walking);
         const canvas = $('canvas');
         if (canvas)
             canvas.setAttribute(
                 'aria-label',
-                state.walking ? '村莊漫遊，WASD 移動，拖曳或 Q 與 E 轉頭，空白鍵跳躍，V 切換視角，Esc 返回俯瞰' : '村莊地圖，可拖曳旋轉或點選村民'
+                state.walking ? '村莊漫遊，WASD 移動，滑鼠移動、觸控拖曳或 Q 與 E 轉頭，空白鍵跳躍，V 切換視角，Esc 返回俯瞰' : '村莊地圖，可拖曳旋轉或點選村民'
             );
         action('plus').disabled = state.zoom >= 2.5;
         action('minus').disabled = state.zoom <= 0.65;
@@ -305,14 +304,16 @@ export function mountVillage(host, attempts, home, catalog) {
         replayTimer = setTimeout(step, 650);
     }
 
-    function enter(walking) {
+    function enter(walking, touch = false) {
+        if (!world || state.walking === walking) return;
         state.walking = walking;
-        if (walking) state.third = true;
-        follow(null);
+        $('.details').hidden = true;
         if (walking) {
+            state.third = true;
             $('.harvest').hidden = true;
-            $('canvas').focus({ preventScroll: true });
-        } else action('view').focus({ preventScroll: true });
+            world.enter(touch);
+        }
+        follow(null);
     }
     el.onclick = (e) => {
         const b = e.target.closest('button');
@@ -352,8 +353,8 @@ export function mountVillage(host, attempts, home, catalog) {
             replay();
             return;
         }
-        if (key === 'view') {
-            enter(!state.walking);
+        if (key === 'view' || key === 'leave') {
+            enter(key === 'view', e.pointerType === 'touch' || (!e.pointerType && matchMedia('(pointer: coarse)').matches));
             return;
         }
         if (key === 'center' || key === 'release') {
@@ -388,11 +389,11 @@ export function mountVillage(host, attempts, home, catalog) {
 
     function fallback() {
         if (disposed) return;
+        state.walking = false;
+        el.classList.remove('walking');
         world?.dispose();
         world = null;
         flat = true;
-        state.walking = false;
-        el.classList.remove('walking');
         $('.person').hidden = true;
         $('.scenery').classList.add('flat');
         $('.fallback').textContent = '平面地圖';

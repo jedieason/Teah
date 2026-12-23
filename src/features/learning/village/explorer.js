@@ -42,6 +42,8 @@ export function explorer(scene, materials) {
     const shadow = new T.Mesh(new T.PlaneGeometry(0.68, 0.51).rotateX(-Math.PI / 2), materials.shade);
     scene.add(body, shadow);
     const p = walker();
+    const shoulderAngle = 0.167;
+    const shoulderPitch = () => T.MathUtils.clamp(p.pitch, -0.3 - shoulderAngle, 1.04 - shoulderAngle);
     function hide() {
         body.visible = shadow.visible = false;
     }
@@ -53,14 +55,19 @@ export function explorer(scene, materials) {
         reset() {
             Object.assign(p, walker());
         },
-        look: (dx, dy) => look(p, dx, dy),
+        look(dx, dy) {
+            // Discard excess mouse travel at the pitch limits so reversing is immediate.
+            if (body.visible) p.pitch = shoulderPitch();
+            look(p, dx, dy);
+            if (body.visible) p.pitch = shoulderPitch();
+        },
         hide,
         step: (input, dt, walls, people, count) => move(p, input, dt, walls, people, count),
         view(camera, walls, st) {
-            const { sin, cos, min, max } = Math;
+            const { sin, cos, max } = Math;
             const bob = p.grounded && st.motion ? 0.014 * p.pace * Math.abs(sin(p.stride)) : 0;
             body.position.set(p.x, p.y + bob, p.z);
-            body.rotation.y = -p.yaw;
+            body.rotation.y = -p.facing;
             shadow.visible = true;
             shadow.position.set(p.x, 0.008, p.z);
             shadow.scale.setScalar(1 - p.y * 0.48);
@@ -77,7 +84,7 @@ export function explorer(scene, materials) {
             camera.position.set(p.x, height, p.z);
             if (st.third) {
                 // A wall behind the player lifts the camera above the hood instead of switching views.
-                pitch = max(-0.3, min(1.04, p.pitch + 0.167));
+                pitch = shoulderPitch() + shoulderAngle;
                 const reach = 1.51 * cos(pitch);
                 const distance = boom(p, walls, reach);
                 const lift = T.MathUtils.smoothstep(reach - distance, 0, reach);

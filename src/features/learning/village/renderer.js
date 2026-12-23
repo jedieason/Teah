@@ -1,5 +1,6 @@
 import { WebGLRenderer } from '../../../vendor/three/three.module.min.js';
 import { bindWalking } from './controls.js';
+import { bindImmersion } from './immersion.js';
 import { createScene } from './scene.js';
 
 // Keep the GPU and the render loop scoped to a single visit to the overview.
@@ -50,6 +51,7 @@ export function renderVillage(canvas, state, context, onFailure) {
     function update() {
         if (state.walking !== inputActive) {
             inputActive = state.walking;
+            if (!inputActive) immersion.exit();
             drag = null;
             resetControls();
         }
@@ -77,12 +79,19 @@ export function renderVillage(canvas, state, context, onFailure) {
     const listeners = new AbortController();
     const { signal } = listeners;
     const resetControls = bindWalking(canvas, state, schedule, signal);
+    const immersion = bindImmersion(canvas, state.leave, (dx, dy) => {
+        if (!state.walking) return;
+        world.drag(dx / 1400, -dy / 710);
+        dirty = true;
+        schedule();
+    }, signal);
     document.addEventListener('visibilitychange', schedule, { signal });
     canvas.addEventListener('webglcontextlost', onFailure, { signal });
     canvas.addEventListener(
         'pointerdown',
         (e) => {
             if (e.button !== 0 || drag || (!e.isPrimary && !state.walking)) return;
+            if (state.walking && e.pointerType === 'mouse') return;
             if (state.walking) canvas.focus({ preventScroll: true });
             drag = { id: e.pointerId, x: e.clientX, y: e.clientY, distance: 0 };
             canvas.setPointerCapture(e.pointerId);
@@ -126,6 +135,7 @@ export function renderVillage(canvas, state, context, onFailure) {
     update();
     return {
         update,
+        enter: immersion.enter,
         reset() {
             world.reset();
             update();

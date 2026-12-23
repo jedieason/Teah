@@ -3,7 +3,7 @@ export const eyeHeight = 0.544;
 const boundary = 17.24;
 
 export function walker() {
-    return { x: 0, z: 4.65, y: 0, vy: 0, radius: 0.185, yaw: 0, pitch: 0.024, stride: 0, pace: 0, grounded: true };
+    return { x: 0, z: 4.65, y: 0, vy: 0, radius: 0.185, yaw: 0, facing: 0, pitch: 0.024, stride: 0, pace: 0, grounded: true };
 }
 
 function slide(p, obstacle) {
@@ -22,6 +22,12 @@ export function move(p, input, dt, walls, people, count) {
     const speed = (input.fast ? 2.67 : 1.574) / length;
     const dx = (input.forward * sin(p.yaw) + input.side * cos(p.yaw)) * speed;
     const dz = (-input.forward * cos(p.yaw) + input.side * sin(p.yaw)) * speed;
+    // Locomotion follows the camera, but turning the body never steers the camera.
+    if (input.forward || input.side) {
+        const target = p.yaw + Math.atan2(input.side, input.forward);
+        const delta = target - p.facing;
+        p.facing += Math.atan2(sin(delta), cos(delta)) * (1 - Math.exp(-dt * 21));
+    }
     if (input.jump && p.grounded) {
         p.vy = 3.87;
         p.grounded = false;

@@ -1,5 +1,17 @@
-.learning-page{width:100%;max-width:1440px;min-width:0;container-type:inline-size;align-self:center;margin:0 auto;box-sizing:border-box}
+/* The overview occupies all space beside the existing navigation rail. */
+.start-screen:has(> #learningPage:not([hidden])){padding-top:0}
+.start-screen:has(> #learningPage:not([hidden])) .site-topbar{right:auto;width:var(--sidebar-width)}
+.start-screen:has(> #learningPage:not([hidden])) .topbar-center{display:none}
+@media(max-width:700px){
+ .start-screen:has(> #learningPage:not([hidden])) .site-topbar{width:auto;background:transparent}
+ .start-screen:has(> #learningPage:not([hidden])) .site-topbar-inner{padding:0 8px;height:72px}
+ .start-screen:has(> #learningPage:not([hidden])) .sidebar-toggle-btn{color:#fff4d4;background:#142332e6;border:1px solid #daaf47}
+ #learningPage .village:not(.walking) header{left:50px}
+}
+.learning-page{width:100%;flex:1 0 auto;display:flex;flex-direction:column;min-width:0;container-type:inline-size;align-self:center;margin:0 auto;box-sizing:border-box}
+.learning-page[hidden]{display:none}
 .learning-page .village{
+ flex:1;
  --ink:#2c392e;--muted:#706958;--paper:#fff9eb;--line:#e1d7be;--green:#226d54;--brass:#f4cd7d;
  --hud:linear-gradient(165deg,#25463bf7,#122d26f7);--rim:#daaf67;
  --height:clamp(420px,49cqw,660px);--space:clamp(15px,3cqw,42px);
@@ -182,26 +194,38 @@
  .village .details{font-size:12px}
 }
 
+html:has(.village.walking),body:has(.village.walking){overflow:hidden;overscroll-behavior:none}
+.learning-page:has(> .walking){position:fixed;inset:0;z-index:1000;margin:0}
+.village.walking .map{width:100%;height:100vh;height:100dvh}
+.village.walking .ledger,.village.walking .village-tools,.village:not(.walking) [data-act=leave],
 .village:not(.walking) [data-act=perspective],.village .walk-controls{display:none}
 .village.walking .walk-controls{display:flex;position:absolute;z-index:2;inset:auto 22px 20px;align-items:flex-end;justify-content:space-between;gap:6px;pointer-events:none}
-.village.walking .scenery canvas{touch-action:none;outline:none}
+.village.walking .scenery canvas{touch-action:none;outline:none;cursor:default}
 .village.walking .stamp,.village.walking .camera [data-act=plus],.village.walking .camera [data-act=minus]{display:none}
-.village.walking .camera{bottom:118px}
-.village .walk-controls button{pointer-events:auto;position:relative;width:64px;height:64px;border-radius:50%;border:1px solid #ffe5aa9c;box-shadow:0 3px 14px #22150b42,inset 0 0 14px #ffc36014;background:#0b1d27a8;display:grid;place-items:center;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;color:#fff2cd}
+.village.walking .camera{bottom:20px}
+.village .walk-controls button{pointer-events:auto;position:relative;width:64px;height:64px;border-radius:50%;border:1px solid #ffe5aa9c;box-shadow:0 3px 14px #22150b42,inset 0 0 14px #ffc36014;background:#0b1d27a8;display:none;place-items:center;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;color:#fff2cd}
 .village .walk-controls button:hover{background:#132b38bd}
 .village .walk-controls button:active{transform:none}
 .village .walk-controls [data-stick]{height:92px;width:92px;background:#13252e80}
 .village [data-stick] span{display:block;height:36px;width:36px;border-radius:50%;background:#fce3abdf;box-shadow:inset 0 2px 4px #fffbda62,0 2px 8px #180f0c4d;pointer-events:none}
 .village [data-jump] svg{width:28px;height:28px}
-.village .walk-keys{background:#0e1d28cc;color:#fff1ca;padding:7px 14px;border-radius:9px;font-size:13px}
+.village .walk-keys{margin:auto;max-width:calc(100% - 96px);text-align:center;background:#0e1d28cc;color:#fff1ca;padding:7px 14px;border-radius:9px;font-size:13px}
 .village .details [data-act=locate],.village .details [data-act=forget]{margin-top:7px;border:1px solid #ffdf9470;padding:7px 10px;border-radius:7px}
 .village .details [role=status]:empty{display:none}
 .village.night .flat-map{filter:brightness(.61) saturate(.6) hue-rotate(219deg)}
 .village.night .flat-suns{display:none}
 @container(max-width:760px){
  .village.walking .walk-controls{inset:auto 13px 14px}
- .village.walking .resources,.village .walk-keys{display:none}
- .village.walking .camera{bottom:94px}
+ .village.walking .resources{display:none}
  .village.walking .details{max-height:calc(100% - 85px);overflow:auto}
 }
-@media(pointer:coarse){.village .walk-keys{display:none}}
+@media (pointer:coarse) and (max-width:700px), (pointer:coarse) and (max-width:1024px) and (max-height:540px){
+ .village .walk-keys{display:none}
+ .village .walk-controls button{display:grid}
+ .village.walking .camera{bottom:calc(94px + env(safe-area-inset-bottom))}
+ .village.walking .walk-controls{bottom:calc(14px + env(safe-area-inset-bottom))}
+}
+@media(max-height:380px){
+ .village.walking .camera{flex-direction:row}
+ .village.walking .details{max-height:calc(100% - 87px);overflow:auto}
+}

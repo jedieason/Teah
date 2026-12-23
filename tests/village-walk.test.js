@@ -96,3 +96,35 @@ test('switching perspective preserves position mid-jump and a wall lifts the cha
     assert.ok(camera.position.z < snapshot.z + 0.2);
     assert.deepEqual(actor.player, snapshot);
 });
+
+test('the body faces left, right, diagonally and backwards without steering the camera', () => {
+    const player = walker();
+    player.yaw = 0.73;
+    for (const [forward, side, direction] of [
+        [0, -1, -0.5],
+        [0, 1, 0.5],
+        [1, 1, 0.25],
+        [-1, 0, 1]
+    ]) {
+        for (let i = 0; i < 30; i++) move(player, input({ forward, side }), 0.02, [], [], 0);
+        assert.ok(Math.cos(player.facing - player.yaw - direction * Math.PI) > 0.999);
+        assert.equal(player.yaw, 0.73);
+    }
+    const stopped = player.facing;
+    look(player, 0.45, 0.1);
+    move(player, input(), 0.1, [], [], 0);
+    assert.equal(player.facing, stopped);
+});
+
+test('third-person mouse look responds immediately when reversing at the vertical limit', () => {
+    const actor = explorer(new Scene(), { shade: new MeshBasicMaterial() });
+    const camera = new PerspectiveCamera();
+    const draw = () => actor.view(camera, [], { third: true });
+    draw();
+    actor.look(0, 1);
+    draw();
+    const limit = camera.rotation.x;
+    actor.look(0, -0.01);
+    draw();
+    assert.ok(camera.rotation.x < limit);
+});
