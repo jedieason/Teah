@@ -17,7 +17,6 @@ const control = (id, name, sym) => `<button type="button" data-act="${id}" aria-
 paths.plus = '<path d="M5 12h14M12 5v14"/>';
 paths.minus = '<path d="M5 12h14"/>';
 paths.center = '<path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/><circle cx="12" cy="12" r="3"/>';
-paths.eye = '<path d="M2 12Q12 -2 22 12Q12 26 2 12"/><circle cx="12" cy="12" r="3"/>';
 const art = {
     crest: '<path d="M20 1 38 7 36 27Q32 34 20 40Q8 34 4 27L2 7Z" fill="#d5a04b"/><path d="M20 4 35 9 33 26Q29 32 20 36Q11 32 7 26L5 9Z" fill="#237670"/><path d="M20 5v31L7 26 5 9Z" fill="#164a42"/><path fill="#ffe1a1" d="M10 26V13h3v3h3v-3h2v6h4v-6h2v3h3v-3h3v13h-7v-3a3 3 0 0 0-6 0v3Z"/><path d="M20 7v9m0-8 6 1-6 3" stroke="#ffbd53" stroke-width="1.5" fill="#ffbe4f"/>',
     food: '<path fill="#bc7828" d="m12 4 16-1-3 9Q46 37 22 37H10Q-4 34 14 12Z"/><path fill="#efaf47" d="M13 13h11c6 8 12 21-4 21H9Q3 30 13 13m0-10 12 2-2 6-7-1Z"/><path d="m12 11 14 1M12 15l14-1" stroke="#88461d" stroke-width="3"/><path d="m12 31 8-12m-5 6-1-4m4 2 4-1m-7 5 4 1" stroke="#ffeb96" stroke-width="2.3" stroke-linecap="round"/><path d="M27 37 37 16m-4 8-1-7m-2 12-2-6m4 4 6-5m-8 10 6-4" stroke="#ffca4f" stroke-width="2.5" stroke-linecap="round"/>',

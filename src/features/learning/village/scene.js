@@ -1,7 +1,7 @@
 import * as T from '../../../vendor/three/three.module.min.js';
 import { V, tau, random, glow } from './geometry.js';
 import { level, STAGES, districtCount } from './history.js';
-import { sky, landscape, sunDirections } from './desert.js';
+import { sky, landscape } from './desert.js';
 import { district, granary } from './outpost.js';
 import { primitives, finishes, workshop } from './sandstone.js';
 import { atmosphere } from './atmosphere.js';
@@ -80,7 +80,7 @@ export function createScene(renderer, s) {
     const air = atmosphere(renderer, camera);
     scene.fog = new T.Fog(0xf4b38f, 24, 68);
     const sun = new T.DirectionalLight(0xffdbac, 2.6);
-    sun.position.copy(sunDirections[0]).setY(0.584).setLength(26);
+    sun.position.set(0, 26, 0);
     sun.castShadow = true;
     Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 0.1, far: 61 });
     const size = matchMedia('(pointer:coarse)').matches ? 1024 : 2048;
@@ -129,13 +129,12 @@ export function createScene(renderer, s) {
         yaw = 0,
         angle = 0,
         aim = 0.216,
-        close = false,
         last = -1,
         time = 0;
     const focus = V(0, 1.74, 0);
     function reset() {
-        angle = close ? 0.008 : 0;
-        aim = close ? 0.178 : 0.216;
+        angle = 0;
+        aim = 0.216;
     }
     function select(x, y) {
         let best = 32,
@@ -154,7 +153,7 @@ export function createScene(renderer, s) {
         scene,
         camera,
         render() {
-            air.render(scene, distance, s.night);
+            air.render(scene, distance, s.light.night);
         },
         dispose: air.dispose,
         resize(w, h) {
@@ -164,10 +163,6 @@ export function createScene(renderer, s) {
             camera.aspect = aspect;
         },
         update(st) {
-            if (close !== st.close) {
-                close = st.close;
-                reset();
-            }
             const stage = level(st.v.count) + districtCount(st.v.count);
             if (stage !== last) {
                 sections.forEach((g, i) => (g.visible = i <= stage));
@@ -181,16 +176,23 @@ export function createScene(renderer, s) {
             }
             // Market stalls display the surplus after reserving the next meal.
             materials.produce.visible = st.v.food > st.v.population;
-            const night = st.night;
-            for (const light of marketLamps) light.lamp.intensity = light.stage > stage ? 0 : night ? 1.94 : 0.82;
-            sun.intensity = night ? 1.54 : 3.75;
-            sun.color.set(night ? 0xa1afff : 0xffdfba);
-            ambient.color.set(night ? 0xa2b5ee : 0xe1dcff);
-            ambient.groundColor.set(night ? 0xb2777d : 0xffbe8d);
-            ambient.intensity = night ? 1.15 : 1.856;
-            bounce.intensity = night ? 0.51 : 1.42;
-            scene.fog.color.set(night ? 0x52436d : 0xeaaa9d);
-            lantern.opacity = night ? 0.44 : 0.31;
+            const { night, day, azimuth, elevation } = st.light;
+            horizon(st.light);
+            // Keep twilight shadows readable even when the sun is below the mesas.
+            const height = T.MathUtils.degToRad(max(15, min(87, elevation)));
+            sun.position.set(Math.sin(azimuth) * cos(height), sin(height), -cos(azimuth) * cos(height)).multiplyScalar(26);
+            renderer.shadowMap.needsUpdate = true;
+            for (const lamp of marketLamps) lamp.lamp.intensity = lamp.stage > stage ? 0 : 0.82 + 1.12 * night - 0.62 * day;
+            sun.intensity = 3.75 - 2.21 * night - 0.92 * day;
+            const tint = (to, dawn, noon, dark) => to.set(dawn).lerp(new T.Color(noon), day).lerp(new T.Color(dark), night);
+            tint(sun.color, 0xffdfba, 0xfff2da, 0xa1afff);
+            tint(ambient.color, 0xe1dcff, 0xe1f5ff, 0xa2b5ee);
+            tint(ambient.groundColor, 0xffbe8d, 0xffdbad, 0xb2777d);
+            ambient.intensity = 1.856 - 0.706 * night;
+            bounce.intensity = 1.42 - 0.91 * night - 0.61 * day;
+            tint(scene.fog.color, 0xeaaa9d, 0xffe1bc, 0x52436d);
+            lantern.opacity = 0.31 + 0.13 * night - 0.216 * day;
+            materials.light.color.setRGB(2.15, 1.65, 1.14).multiplyScalar(1 - 0.66 * day);
         },
         reset,
         drag(dx, dy) {
@@ -209,14 +211,14 @@ export function createScene(renderer, s) {
             }
             grain(st.v, st.feed ? flash : 0);
             const follow = st.track != null ? people.list[st.track] : null;
-            const middle = follow ? follow.point : close ? V(0, 0.781, -0.24) : V(0, 1.74, 0);
+            const middle = follow ? follow.point : V(0, 1.74, 0);
             focus.lerp(middle, f);
-            const expansion = close || follow ? 0 : min(0.36, max(0, last - 5) * 0.024);
+            const expansion = follow ? 0 : min(0.36, max(0, last - 5) * 0.024);
             const portrait = max(0, 1 - min(1, aspect / 1.83));
             // Lift the camera clear of the roofs when circling behind the plaza.
-            const rise = follow ? 0.469 : close ? 0.443 * Math.abs(sin(yaw / 2)) : 0.06 * expansion + 0.32 * portrait;
+            const rise = follow ? 0.469 : 0.06 * expansion + 0.32 * portrait;
             const targetPitch = min(1.426, aim + rise);
-            const targetDistance = ((close ? 9.62 : 21.75) * (1 + expansion + portrait * 0.46)) / st.zoom;
+            const targetDistance = (21.75 * (1 + expansion + portrait * 0.46)) / st.zoom;
             pitch = T.MathUtils.lerp(pitch ?? targetPitch, targetPitch, f);
             distance = T.MathUtils.lerp(distance ?? targetDistance, targetDistance, f);
             camera.position.copy(focus).add(V(distance * sin(yaw) * cos(pitch), distance * sin(pitch), distance * cos(yaw) * cos(pitch)));
@@ -232,7 +234,6 @@ export function createScene(renderer, s) {
             halos.instanceMatrix.needsUpdate = true;
             scene.fog.near = distance - 1.5;
             scene.fog.far = distance + 41;
-            horizon(st.night);
         }
     };
 }

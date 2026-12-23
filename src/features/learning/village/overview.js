@@ -1,4 +1,5 @@
 import { ARRIVAL, STAGES, attemptsInOrder, calendar, districtCount, level, shiftDay } from './history.js';
+import { daylight, watchDaylight } from './daylight.js';
 import { control, icon, svg } from './icons.js';
 import { mountLedger, dateLabel, number } from './ledger.js';
 
@@ -29,7 +30,7 @@ function mapFallback(host, v) {
             </linearGradient>
         </defs>
         <path fill="url(#sunset)" d="M0 0H600V310H0z"/>
-        <g fill="#fff6a3"><circle cx="436" cy="55" r="15"/><circle cx="468" cy="71" r="9"/></g>
+        <g class="flat-suns" fill="#fff6a3"><circle cx="436" cy="55" r="15"/><circle cx="468" cy="71" r="9"/></g>
         <path fill="#d78973" d="M0 106L32 98 46 63 129 60 153 104 227 114 297 101 423 110 502 98 522 68 600 62V144H0Z"/>
         <path fill="#b86550" d="M0 85L66 89 89 134 202 152H0M600 104L512 132 495 155H600"/>
         ${houses.map(([x, y, scale = 1], i) => `<g transform="translate(${x} ${y}) scale(${scale})">
@@ -55,7 +56,7 @@ export function mountVillage(host, attempts, home, catalog) {
         <div class="scenery"><canvas aria-label="村莊地圖，可拖曳旋轉或點選村民"></canvas></div>
         <header>
             <div class="identity">${svg('crest')}<div><small>學習總覽</small><h2></h2></div></div>
-            <div class="actions">${control('night', '夜景', 'moon')}${control('motion', '環境動畫', 'motion')}${control('rules', '村莊規則', 'info')}</div>
+            <div class="actions">${control('light', '日照資訊', 'moon')}${control('motion', '環境動畫', 'motion')}${control('rules', '村莊規則', 'info')}</div>
         </header>
         <div class="resources">${[
             ['food', '糧草'],
@@ -73,7 +74,6 @@ export function mountVillage(host, attempts, home, catalog) {
     </div>
     <div class="village-tools">
         <button data-act="home">${icon('prev')}返回題庫</button>
-        <button data-act="view" aria-pressed="false"></button>
         <button class="replay" data-act="replay"></button>
     </div>
     <div class="ledger"></div>`;
@@ -83,8 +83,7 @@ export function mountVillage(host, attempts, home, catalog) {
     const fields = el.querySelectorAll('.resources strong');
     const state = {
         motion: !matchMedia('(prefers-reduced-motion: reduce)').matches,
-        night: document.documentElement.classList.contains('dark-mode'),
-        close: false,
+        light: daylight(Date.now()),
         zoom: 1,
         track: null,
         feed: false,
@@ -101,10 +100,21 @@ export function mountVillage(host, attempts, home, catalog) {
         harvestTimer,
         disposed = false,
         flat = false;
-    const ledger = mountLedger($('.ledger'), navigate, (i) => {
-        stop();
-        show(i);
-    }, catalog);
+    const sunlight = watchDaylight((light) => {
+        state.light = light;
+        syncLight();
+        world?.update();
+        if (!$('.details').hidden && $('.details').querySelector('[data-solar]')) solarStatus();
+    });
+    const ledger = mountLedger(
+        $('.ledger'),
+        navigate,
+        (i) => {
+            stop();
+            show(i);
+        },
+        catalog
+    );
 
     function navigate(length, back) {
         stop();
@@ -143,7 +153,7 @@ export function mountVillage(host, attempts, home, catalog) {
         state.track = i;
         const person = $('.person');
         person.hidden = i === null;
-        state.zoom = i === null ? 1 : state.close ? 1.4 : 2.14;
+        state.zoom = i === null ? 1 : 2.14;
         if (i !== null) {
             const v = state.v;
             const status = i < v.bodies ? '已餓死' : !v.food ? '缺糧' : i % 3 === 0 ? '搬運糧草' : '村民';
@@ -151,15 +161,15 @@ export function mountVillage(host, attempts, home, catalog) {
         }
         updateCamera();
     }
+    function syncLight() {
+        const night = state.light.night > 0.5;
+        el.classList.toggle('night', night);
+        setIcon('light', night ? 'moon' : 'sun', '日照資訊');
+    }
     function updateCamera() {
-        el.classList.toggle('street', state.close);
-        el.classList.toggle('night', state.night);
-        action('view').innerHTML = icon('eye') + (state.close ? '領地俯瞰' : '村民視角');
-        action('view').setAttribute('aria-pressed', state.close);
         action('plus').disabled = state.zoom >= 2.5;
         action('minus').disabled = state.zoom <= 0.65;
         setIcon('motion', state.motion ? 'motion' : 'still', state.motion ? '關閉環境動畫' : '開啟環境動畫');
-        setIcon('night', state.night ? 'sun' : 'moon', state.night ? '切換日景' : '切換夜景');
         world?.update();
     }
     function harvest() {
@@ -206,9 +216,22 @@ export function mountVillage(host, attempts, home, catalog) {
         if (playing) harvest();
     }
 
+    function solarStatus() {
+        const light = state.light;
+        $('[data-solar]').textContent =
+            light.label +
+            ' · ' +
+            new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) +
+            ' · ' +
+            light.phase;
+        const current = light.located;
+        action('locate').hidden = current;
+        action('forget').hidden = !current;
+    }
     function info(key) {
         const v = state.v;
         const sections = {
+            light: ['即時日照'],
             food: ['糧倉', `存糧 ${number(v.food)} 份。每次作答增加一份，答錯也計入。從首次作答起，每 12 小時每人吃一份。`],
             people: [
                 '村民',
@@ -224,6 +247,13 @@ export function mountVillage(host, attempts, home, catalog) {
         const [title, ...lines] = sections[key];
         const panel = $('.details');
         panel.innerHTML = control('dismiss', '關閉', 'close') + `<h3>${title}</h3>` + lines.map((t) => `<p>${t}</p>`).join('');
+        if (key === 'light') {
+            panel.insertAdjacentHTML(
+                'beforeend',
+                '<p data-solar></p><p>依裝置時間自動更新。位置僅供本機計算，離開總覽即清除。</p><button type="button" data-act="locate">使用目前位置</button><button type="button" data-act="forget">使用預設日照</button><p role="status"></p>'
+            );
+            solarStatus();
+        }
         panel.hidden = false;
         action('dismiss').focus({ preventScroll: true });
     }
@@ -262,7 +292,21 @@ export function mountVillage(host, attempts, home, catalog) {
             home();
             return;
         }
-        if (['food', 'people', 'book', 'rules'].includes(key)) {
+        if (key === 'locate') {
+            const status = $('.details [role=status]');
+            status.textContent = '正在取得位置…';
+            b.disabled = true;
+            sunlight.locate((success) => {
+                b.disabled = false;
+                status.textContent = success ? '' : '無法取得位置，沿用預設日照。';
+            });
+            return;
+        }
+        if (key === 'forget') {
+            sunlight.reset();
+            return;
+        }
+        if (['food', 'people', 'book', 'rules', 'light'].includes(key)) {
             if (playing) {
                 stop();
                 show(index);
@@ -275,15 +319,11 @@ export function mountVillage(host, attempts, home, catalog) {
             replay();
             return;
         }
-        if (key === 'view') {
-            state.close = !state.close;
-            follow(null);
-        }
         if (key === 'center' || key === 'release') {
             follow(null);
             world?.reset();
         }
-        if (key === 'motion' || key === 'night') state[key] = !state[key];
+        if (key === 'motion') state[key] = !state[key];
         if (key === 'plus' || key === 'minus') state.zoom = Math.max(0.65, Math.min(2.5, state.zoom + (key === 'plus' ? 0.25 : -0.25)));
         updateCamera();
     };
@@ -304,7 +344,6 @@ export function mountVillage(host, attempts, home, catalog) {
         $('.scenery').classList.add('flat');
         $('.fallback').textContent = '平面地圖';
         $('.fallback').hidden = false;
-        action('view').hidden = true;
         mapFallback($('.scenery'), state.v);
     }
     async function init() {
@@ -325,10 +364,12 @@ export function mountVillage(host, attempts, home, catalog) {
             fallback();
         }
     }
+    syncLight();
     refresh();
     void init();
     return () => {
         disposed = true;
+        sunlight.dispose();
         stop();
         clearTimeout(mealTimer);
         clearTimeout(harvestTimer);

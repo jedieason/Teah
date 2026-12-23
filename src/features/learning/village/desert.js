@@ -2,12 +2,10 @@ import * as T from '../../../vendor/three/three.module.min.js';
 import { V, tau, random } from './geometry.js';
 import { workshop } from './sandstone.js';
 
-// Fixed bearings across the valley. These are directions at infinity, so that
-// dollying, switching to street view and following a villager cause no parallax.
-export const sunDirections = [V(0.253, -0.031, -1).normalize(), V(0.309, -0.057, -1).normalize()];
+// Celestial bearings use world space, independent of the player's position.
 
 export function sky(scene) {
-    const uniforms = { night: { value: 0 }, primary: { value: sunDirections[0] }, companion: { value: sunDirections[1] } };
+    const uniforms = { night: { value: 0 }, day: { value: 0 }, strength: { value: 0 }, primary: { value: V() }, companion: { value: V() } };
     const shader = new T.ShaderMaterial({
         uniforms,
         depthTest: false,
@@ -20,7 +18,7 @@ export function sky(scene) {
         }`,
         fragmentShader: `varying vec3 ray;
         uniform vec3 primary, companion;
-        uniform float night;
+        uniform float night, day, strength;
         float hash(vec2 p) {return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
         vec3 star(vec3 v,vec3 at,float radius){
             float d=length(v-at)/radius;
@@ -32,11 +30,12 @@ export function sky(scene) {
             vec3 dusk=mix(vec3(1.,.489,.279),vec3(.363,.309,.613),smoothstep(-.128,.093,v.y));
             dusk+=vec3(.122,.017,.033)*exp(-abs(v.y+.047)*27.);
             vec3 blue=mix(vec3(.16,.085,.19),vec3(.006,.009,.038),smoothstep(-.18,.01,v.y));
-            vec3 c=mix(dusk,blue,night);
+            vec3 noon=mix(vec3(.96,.812,.635),vec3(.126,.426,.728),smoothstep(-.14,.31,v.y));
+            vec3 c=mix(mix(dusk,noon,day),blue,night);
             vec2 grid=vec2(atan(v.x,-v.z),asin(v.y))*279.;
             c+=night*step(.985,hash(floor(grid)))*(1.-smoothstep(.01,.15,length(fract(grid)-.5)));
             vec3 light=star(v,primary,.0191)+star(v,companion,.0118);
-            c+=mix(light,vec3(.49,.622,1.)*light.r,night);
+            c+=light*strength;
             gl_FragColor=vec4(c,1.);
             #include <colorspace_fragment>
         }`
@@ -45,7 +44,18 @@ export function sky(scene) {
     quad.renderOrder = -10;
     quad.frustumCulled = false;
     scene.add(quad);
-    return (night) => (uniforms.night.value = night ? 1 : 0);
+    return ({ day, night, azimuth, elevation }) => {
+        uniforms.night.value = night;
+        uniforms.day.value = day;
+        uniforms.strength.value = T.MathUtils.smoothstep(elevation, -2.2, -0.8);
+        const altitude = (elevation * Math.PI) / 180;
+        const primary = uniforms.primary.value;
+        primary.set(Math.sin(azimuth) * Math.cos(altitude), Math.sin(altitude), -Math.cos(azimuth) * Math.cos(altitude));
+        uniforms.companion.value
+            .copy(primary)
+            .add(V(0.059 * Math.cos(azimuth), -0.028, 0.059 * Math.sin(azimuth)))
+            .normalize();
+    };
 }
 
 function mesaGeometry(seed) {

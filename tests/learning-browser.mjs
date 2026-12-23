@@ -95,17 +95,26 @@ try {
     assert.equal(await resource('people'), '6');
     assert.match(await village.locator('.overview').textContent(), /50%/);
     assert.equal(await village.locator('.bar').count(), 30);
-    assert.equal(await village.locator('.street').count(), 0);
+    assert.equal(await village.getByRole('button', { name: '村民視角' }).count(), 0);
     await village.locator('canvas[data-ready], .flat-map').first().waitFor();
     assert.equal(await village.locator('.village-tools').getByText('+1 題').count(), 0);
     assert.equal(await village.locator('h2').textContent(), '沙丘營地');
+    // Override location only in the test browser. Solar changes must not affect the ledger.
+    await village.getByRole('button', { name: '日照資訊' }).click();
+    const sun = village.locator('[data-solar]');
+    const defaultLocation = (await sun.textContent()).split(' · ')[0];
+    assert.match(await sun.textContent(), /白天|黎明|黃昏|夜晚/);
+    await context.setGeolocation({ latitude: 25, longitude: 121.5 });
+    await context.grantPermissions(['geolocation']);
+    await village.getByRole('button', { name: '使用目前位置' }).click();
+    await village.getByRole('button', { name: '使用預設日照' }).waitFor();
+    assert.match(await sun.textContent(), /^目前位置/);
+    await village.getByRole('button', { name: '使用預設日照' }).click();
+    assert.equal((await sun.textContent()).split(' · ')[0], defaultLocation);
+    await village.getByRole('button', { name: '關閉', exact: true }).click();
+    assert.equal(await resource('food'), '32');
     if (supports3D) {
         assert.equal(await village.locator('canvas[data-ready]').count(), 1);
-        await village.getByRole('button', { name: '切換夜景' }).click();
-        await village.getByRole('button', { name: '切換日景' }).click();
-        await village.getByRole('button', { name: '村民視角' }).click();
-        assert.equal(await resource('food'), '32');
-        await village.getByRole('button', { name: '領地俯瞰' }).click();
         await village.getByRole('button', { name: '拉近' }).click();
         await village.getByRole('button', { name: '重設視角' }).click();
     } else {
