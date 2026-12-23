@@ -17,11 +17,11 @@
 .village button:not(:disabled):hover{filter:brightness(1.13)}
 .village button:not(:disabled):active{transform:scale(.962)}
 .village button:focus-visible,.village select:focus-visible{outline:3px solid #fdaf2c;outline-offset:1px}
-.village .map{height:var(--height);isolation:isolate;position:relative;background:#79a34d;color:#fff7df;overflow:hidden}
+.village .map{height:var(--height);isolation:isolate;position:relative;background:#eeac7e;color:#fff7df;overflow:hidden}
 .village .scenery,.village .scenery canvas,.village .overlay,.village .map:after{position:absolute;inset:0;width:100%;height:100%}
 .village .scenery canvas{display:block;touch-action:pan-y;cursor:grab}
 .village .scenery canvas:active{cursor:grabbing}
-.village .map:after{content:"";background:linear-gradient(to bottom,#16261a7a,transparent 20%,transparent 78%,#1d261b80);pointer-events:none;z-index:0}
+.village .map:after{content:"";background:linear-gradient(to bottom,#5334430d,transparent 20%,transparent 78%,#61282a54);pointer-events:none;z-index:0}
 .village .overlay{pointer-events:none;z-index:3}
 .village .overlay>*{pointer-events:auto}
 .village header{position:absolute;display:flex;align-items:center;justify-content:space-between;inset:16px 18px auto;pointer-events:none;z-index:1}

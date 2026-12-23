@@ -6,45 +6,45 @@ const residents = ['米洛', '艾拉', '阿洛', '妮可', '伊恩', '希爾', '
 const residentName = (i) => residents[i % residents.length] + (i >= residents.length ? ' ' + (Math.floor(i / residents.length) + 1) : '');
 
 function mapFallback(host, v) {
-    // A lightweight settlement map still grows when WebGL is unavailable.
+    // Keep a growing, camera-free version of the outpost for devices without WebGL.
+    const stage = level(v.count);
     const plots = [
-        [276, 134],
-        [344, 118],
-        [373, 204],
-        [209, 217],
-        [215, 101],
-        [324, 72],
-        [140, 138],
-        [437, 126],
-        [457, 212],
-        [107, 211],
-        [255, 252],
-        [352, 244],
-        [180, 266],
-        [500, 161],
-        [62, 133],
-        [67, 244],
-        [538, 217],
-        [266, 56],
-        [401, 75],
-        [154, 72],
-        [219, 53]
+        [225, 184], [366, 208], [157, 214], [407, 166], [313, 164, 1.44],
+        [203, 137], [129, 159], [458, 217], [98, 190], [500, 176],
+        [254, 127], [358, 117], [519, 227], [68, 221], [471, 140],
+        [399, 246], [175, 254], [37, 172], [558, 195], [209, 260], [96, 257]
     ];
-    const houses = plots.slice(0, 1 + level(v.count) + districtCount(v.count));
-    host.innerHTML = `<svg class="flat-map" viewBox="0 0 600 310" aria-label="村莊平面圖" role="img">
-        <path d="M110 -10Q200 55 111 141T94 330" fill="none" stroke="#61c7c6" stroke-width="42"/>
-        <path d="M0 175H600M307 0V310" stroke="#edc479" stroke-width="21"/>
-        <path d="M53 175h82" stroke="#985a30" stroke-width="29"/>
-        ${houses
-            .map(
-                ([x, y], i) => `<g transform="translate(${x} ${y})">
-            <rect x="-20" y="-8" width="40" height="31" fill="#ffdf9d" stroke="#714224" stroke-width="3"/>
-            <path d="M-29 -4 0 -32 29 -4Z" fill="${i % 3 ? '#c94b23' : '#285774'}"/>
-            <rect x="-6" y="4" width="12" height="19" fill="#63341e"/>
-        </g>`
-            )
-            .join('')}
-        ${Array.from({ length: Math.min(20, v.population) }, (_, i) => `<circle cx="${173 + i * 15}" cy="${168 + (i % 2) * 12}" r="5" fill="#8a371e"/>`).join('')}
+    const houses = plots.slice(0, 2 + stage + districtCount(v.count)).sort((a, b) => a[1] - b[1]);
+    const figures = Array.from({ length: Math.min(20, v.population) + v.bodies }, (_, i) => {
+        const cell = (i * 17 + 8) % 36;
+        return [239 + (cell % 6) * 19 + (i % 3), 191 + Math.floor(cell / 6) * 17 + (i % 2)];
+    });
+    host.innerHTML = `<svg class="flat-map" viewBox="0 0 600 310" preserveAspectRatio="xMidYMid slice" aria-label="村莊平面圖" role="img">
+        <defs>
+            <linearGradient id="sunset" x2="0" y2="1">
+                <stop stop-color="#ad86a5"/><stop offset=".36" stop-color="#ffc494"/><stop offset="1" stop-color="#e79865"/>
+            </linearGradient>
+            <linearGradient id="adobe">
+                <stop stop-color="#b77152"/><stop offset=".74" stop-color="#f4bf8e"/><stop offset="1" stop-color="#ffe2a7"/>
+            </linearGradient>
+        </defs>
+        <path fill="url(#sunset)" d="M0 0H600V310H0z"/>
+        <g fill="#fff6a3"><circle cx="436" cy="55" r="15"/><circle cx="468" cy="71" r="9"/></g>
+        <path fill="#d78973" d="M0 106L32 98 46 63 129 60 153 104 227 114 297 101 423 110 502 98 522 68 600 62V144H0Z"/>
+        <path fill="#b86550" d="M0 85L66 89 89 134 202 152H0M600 104L512 132 495 155H600"/>
+        ${houses.map(([x, y, scale = 1], i) => `<g transform="translate(${x} ${y}) scale(${scale})">
+            <ellipse cx="-10" cy="1" rx="39" ry="7" fill="#8f453c" opacity=".34"/>
+            <path d="M-21 -18v-32m0 15v13" stroke="#714539" stroke-width="2"/>
+            <path fill="url(#adobe)" d="M-22 -23a22 21 0 0 1 44 0Z"/>
+            <path fill="url(#adobe)" d="M-26 -25Q0 -20 26 -25L30 0Q0 7 -30 0Z"/>
+            <path d="M-9 2v-11a9 9 0 0 1 18 0V2" fill="#713f36" stroke="#cb885c" stroke-width="3"/>
+            <path d="M-22 -6v-7a3.5 3.5 0 0 1 7 0v7ZM16 -6v-7a3.5 3.5 0 0 1 7 0v7Z" fill="#ffdf71" stroke="#9a5232"/>
+            ${i % 2 ? '<path d="M7 -21V5M38 -21V6" stroke="#784837" stroke-width="2"/><path fill="#b8452c" d="M6 -22q17 7 33 0v8q-16 7 -33 0Z"/>' : ''}
+        </g>`).join('')}
+        ${figures.map(([x, y], i) => `<g transform="translate(${x} ${y}) rotate(${i < v.bodies ? 90 : 0}) scale(.78)">
+            <path fill="#8e5034" d="M-3 -9h6l2 10h-10Z"/>
+            <circle cy="-10" r="5" fill="#b36c46"/><circle cy="-10" r="3" fill="#503330"/>
+        </g>`).join('')}
     </svg>`;
 }
 

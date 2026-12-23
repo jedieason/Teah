@@ -27,35 +27,3 @@ export function glow() {
         c.fillRect(0, 0, n, n);
     });
 }
-export function batch(parent, geometry, material = new T.MeshLambertMaterial(), shadow = true) {
-    const temp = new T.Object3D(),
-        items = [];
-    function add(p, s, color, angle = 0, axis = null) {
-        temp.position.copy(p);
-        if (typeof s === 'number') temp.scale.setScalar(s);
-        else temp.scale.set(...s);
-        if (axis) temp.quaternion.setFromUnitVectors(V(0, 1, 0), axis);
-        else if (Array.isArray(angle)) temp.rotation.set(...angle);
-        else temp.rotation.set(0, angle, 0);
-        temp.updateMatrix();
-        items.push([temp.matrix.clone(), new T.Color(color)]);
-    }
-    add.finish = () => {
-        if (!items.length) {
-            geometry.dispose();
-            material.dispose();
-            return;
-        }
-        const m = new T.InstancedMesh(geometry, material, items.length);
-        items.forEach(([mat, col], i) => {
-            m.setMatrixAt(i, mat);
-            m.setColorAt(i, col);
-        });
-        m.castShadow = shadow;
-        m.receiveShadow = true;
-        parent.add(m);
-        items.length = 0;
-        return m;
-    };
-    return add;
-}

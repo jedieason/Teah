@@ -3,15 +3,15 @@ import { DAY, summarize } from '../model.js';
 export const MEAL = DAY / 2;
 export const ARRIVAL = 45;
 export const STAGES = [
-    [0, '溪畔營地'],
-    [80, '溪畔農莊'],
-    [230, '風車村'],
-    [450, '河谷聚落'],
-    [740, '石橋鎮'],
-    [1050, '河谷城'],
+    [0, '沙丘營地'],
+    [80, '沙漠驛站'],
+    [230, '沙丘市集'],
+    [450, '穹頂聚落'],
+    [740, '星港小鎮'],
+    [1050, '雙日城'],
     [1500, '雙塔城'],
-    [2050, '城堡市集'],
-    [2700, '河谷王城']
+    [2050, '星港市集'],
+    [2700, '沙海王城']
 ];
 export const level = (count) => STAGES.findLastIndex(([threshold]) => count >= threshold);
 export const SUBURBS = 12;

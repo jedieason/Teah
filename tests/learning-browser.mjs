@@ -30,6 +30,9 @@ await context.route(/firebasedatabase|firebaseio|gstatic.com\/firebasejs|generat
 const page = await context.newPage();
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
+page.on('console', message => {
+    if (message.type() === 'error' && /Shader Error|WebGLProgram/.test(message.text())) errors.push(message.text());
+});
 page.on('dialog', d => d.accept());
 
 try {
@@ -64,6 +67,13 @@ try {
     await page.evaluate(() => sessionStorage.setItem('test-db', JSON.stringify(window.__testDatabase)));
     await page.reload({ waitUntil: 'networkidle' });
 
+    // A model or shader failure must not silently pass as a device without WebGL.
+    const supports3D = await page.evaluate(() => {
+        const context = document.createElement('canvas').getContext('webgl2', { antialias: true, powerPreference: 'low-power' });
+        context?.getExtension('WEBGL_lose_context')?.loseContext();
+        return !!context;
+    });
+
     // 3. Navigate to "學習總覽" page
     if (await page.locator('#sidebarToggle').getAttribute('aria-expanded') === 'false') {
         await page.locator('#sidebarToggle').click();
@@ -88,12 +98,18 @@ try {
     assert.equal(await village.locator('.street').count(), 0);
     await village.locator('canvas[data-ready], .flat-map').first().waitFor();
     assert.equal(await village.locator('.village-tools').getByText('+1 題').count(), 0);
-    if (await village.locator('canvas[data-ready]').count()) {
+    assert.equal(await village.locator('h2').textContent(), '沙丘營地');
+    if (supports3D) {
+        assert.equal(await village.locator('canvas[data-ready]').count(), 1);
+        await village.getByRole('button', { name: '切換夜景' }).click();
+        await village.getByRole('button', { name: '切換日景' }).click();
         await village.getByRole('button', { name: '村民視角' }).click();
         assert.equal(await resource('food'), '32');
         await village.getByRole('button', { name: '領地俯瞰' }).click();
         await village.getByRole('button', { name: '拉近' }).click();
         await village.getByRole('button', { name: '重設視角' }).click();
+    } else {
+        assert.equal(await village.locator('.flat-map').count(), 1);
     }
     await village.locator('select').selectOption('7');
     assert.equal(await village.locator('.bar').count(), 7);
