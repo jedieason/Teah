@@ -48,7 +48,7 @@ function mapFallback(host, v) {
     </svg>`;
 }
 
-export function mountVillage(host, attempts, home) {
+export function mountVillage(host, attempts, home, catalog) {
     const el = document.createElement('article');
     el.className = 'village';
     el.innerHTML = `<div class="map">
@@ -104,7 +104,7 @@ export function mountVillage(host, attempts, home) {
     const ledger = mountLedger($('.ledger'), navigate, (i) => {
         stop();
         show(i);
-    });
+    }, catalog);
 
     function navigate(length, back) {
         stop();

@@ -1,86 +1,8 @@
 import * as T from '../../../vendor/three/three.module.min.js';
 import { V } from './geometry.js';
-const { cos, sin, hypot, min, abs, PI } = Math;
-const routes = [
-    [
-        [-3.021, 1.103],
-        [-1.61, 1.026],
-        [0.21, 0.235],
-        [1.71, 1.287],
-        [0.33, 2.072],
-        [-1.231, 1.33]
-    ],
-    [
-        [0.49, 4.93],
-        [1.19, 3.073],
-        [1.42, 1.873],
-        [1.84, 0.43],
-        [1.08, -1.608],
-        [0.049, -0.652],
-        [-0.115, 1.965]
-    ],
-    [
-        [3.776, -0.86],
-        [4.379, 0.395],
-        [2.991, -0.186],
-        [2.1, -1.315],
-        [1.03, -1.51],
-        [2.5, -0.5]
-    ],
-    [
-        [-3.316, 2.19],
-        [-1.312, 2.781],
-        [0.874, 3.243],
-        [-0.41, 1.421],
-        [-2.921, 0.951]
-    ],
-    [
-        [-6.885, 0.054],
-        [-5.737, -0.836],
-        [-4.912, 0.129],
-        [-2.93, 0.68],
-        [-3.34, 1.137],
-        [-5.089, 0.576]
-    ],
-    [
-        [-0.836, -4.258],
-        [-0.611, -2.25],
-        [0.332, 0.537],
-        [-0.768, -0.529],
-        [-1.213, -1.676]
-    ],
-    [
-        [3.919, 3.479],
-        [4.295, 1.582],
-        [4.462, 0.256],
-        [3.178, -0.127],
-        [2.954, -0.185],
-        [4.273, 0.674]
-    ],
-    [
-        [-7.108, -2.455],
-        [-5.118, -3.23],
-        [-4.594, -2.496],
-        [-5.135, -1.451],
-        [-6.536, -0.611]
-    ]
-].map((route) => {
-    let length = 0;
-    const parts = route.map(([x, z], i) => {
-        const [u, w] = route[(i + 1) % route.length],
-            len = hypot(u - x, w - z);
-        const seg = { x, z, dx: u - x, dz: w - z, start: length, len };
-        length += len;
-        return seg;
-    });
-    return (fraction) => {
-        const d = length * fraction;
-        const seg = parts.find((v) => v.start + v.len >= d) || parts.at(-1);
-        const f = (d - seg.start) / seg.len;
-        return [seg.x + seg.dx * f, seg.z + seg.dz * f, Math.atan2(seg.dx, seg.dz)];
-    };
-});
-export function villagers(scene, r) {
+import { pedestrian, advanceCrowd } from './crowd.js';
+const { cos, sin, abs, PI } = Math;
+export function villagers(scene, r, materials) {
     const maxPeople = 80;
     const make = (g, capacity) => {
         const obj = new T.InstancedMesh(g, new T.MeshLambertMaterial(), capacity * maxPeople);
@@ -89,8 +11,11 @@ export function villagers(scene, r) {
         scene.add(obj);
         return obj;
     };
-    const sphere = make(new T.SphereGeometry(1, 10, 7), 12),
+    const sphere = make(new T.SphereGeometry(1, 12, 8), 14),
         robe = make(new T.CylinderGeometry(0.67, 1, 1, 12), 3);
+    const shadow = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-PI / 2), materials.shade, maxPeople);
+    shadow.frustumCulled = false;
+    scene.add(shadow);
     const base = new T.Object3D(),
         part = new T.Object3D(),
         colors = new Map();
@@ -105,36 +30,29 @@ export function villagers(scene, r) {
         model.setColorAt(model.count++, colors.get(col));
     }
     const list = Array.from({ length: maxPeople }, (_, i) => ({
-        i,
-        t: r(),
-        d: r() * 0.36 - 0.18,
-        walking: 0.77 + r() * 0.51,
-        route: (i * 5 + Math.floor(i / 8) * 3) % routes.length,
+        ...pedestrian(i, r),
         color: ['#98532f', '#ecbd78', '#905739', '#ad8064', '#66514c', '#c07b47'][i % 6],
         trim: ['#eab579', '#9c653d', '#7b4831', '#d79f64', '#c39874', '#905546'][i % 6],
-        fall: 0,
-        angle: 0,
         point: V()
     }));
-    function pose(p, v, t, dt, animate) {
-        const dead = p.i < v.bodies;
-        p.fall = dead ? min(1, p.fall + (animate ? dt * 2.84 : 1)) : 0;
-        const eating = !dead && v.food > 0 && (t + p.i * 1.31) % 14 < 1.8;
-        const speed = dead || eating ? 0 : v.missed && !v.food ? 0.26 : 1;
-        p.t = (p.t + dt * speed * p.walking * 0.057) % 1;
-        const [x, z, yaw] = routes[p.route](p.t);
-        const a = yaw - p.angle;
-        p.angle += Math.atan2(sin(a), cos(a)) * (animate ? min(1, dt * 11 + 0.02) : 1);
-        const step = sin(t * 9 * p.walking + p.i) * speed * 0.48;
-        base.position.set(x + p.d, 0.011 + abs(step) * 0.042 + p.fall * 0.141, z + p.d * 0.92);
+    function pose(p, v, t) {
+        const { dead, eating } = p;
+        part.position.set(p.x, 0.007, p.z);
+        part.scale.set(0.67, 1, 0.55 + p.fall * 0.6);
+        part.rotation.set(0, p.angle, 0);
+        part.updateMatrix();
+        shadow.setMatrixAt(p.i, part.matrix);
+        const step = sin(p.stride) * (p.pace ?? 0) * 0.48;
+        const offset = 0.273 * sin((p.fall * PI) / 2);
+        base.position.set(p.x - offset * sin(p.angle), 0.002 + abs(step) * 0.027 + p.fall * 0.128, p.z - offset * cos(p.angle));
         base.rotation.set(p.fall * PI * 0.5 + (v.missed && !v.food && !dead ? 0.27 : 0), p.angle, 0, 'YXZ');
-        base.scale.setScalar(0.742 + (p.i % 4) * 0.034);
+        base.scale.setScalar(0.705 + (p.i % 4) * 0.027);
         base.updateMatrix();
-        p.point.copy(base.position).y += dead ? 0.029 : 0.334;
+        p.point.set(p.x, base.position.y + (dead ? 0.029 : 0.311), p.z);
         const color = dead ? '#794730' : p.color,
             carry = !eating && p.i % 3 === 0 && v.food && !dead;
         for (const d of [-1, 1]) {
-            piece(sphere, d * 0.067, 0.084, 0.157 * sin(d * step), 0.057, 0.094, 0.081, '#49322d', step * d);
+            piece(sphere, d * 0.067, 0.084, 0.117 * sin(d * step), 0.057, 0.094, 0.081, '#49322d', step * d);
             piece(
                 sphere,
                 d * 0.135,
@@ -148,20 +66,25 @@ export function villagers(scene, r) {
                 0.163 * d
             );
         }
-        piece(robe, 0, 0.269, 0, 0.158, 0.326, 0.139, color);
+        piece(robe, 0, 0.263, 0, 0.166, 0.338, 0.139, color);
         piece(robe, 0, 0.302, 0, 0.146, 0.057, 0.133, '#663e2e');
-        piece(sphere, 0, 0.544, 0.004, 0.162, 0.181, 0.158, p.trim);
+        piece(sphere, 0.119, 0.269, 0.038, 0.047, 0.068, 0.061, '#825033');
+        piece(sphere, 0, 0.306, 0.129, 0.033, 0.028, 0.011, '#d59757');
+        piece(sphere, 0, 0.552, 0.004, 0.151, 0.165, 0.151, p.trim);
         piece(sphere, 0, 0.548, 0.092, 0.164, 0.14, 0.087, color);
         piece(sphere, 0, 0.526, 0.129, 0.134, 0.116, 0.069, '#503330');
         piece(sphere, 0, 0.431, 0.027, 0.178, 0.053, 0.159, p.trim);
         if (!dead) for (const d of [-1, 1]) piece(sphere, 0.052 * d, 0.534, 0.191, 0.014, 0.021, 0.015, '#f6bc68');
-        if (eating || carry) piece(sphere, 0, eating ? 0.46 + 0.015 * sin(t * 10) : 0.314, 0.187, 0.1, 0.1, 0.084, '#f9b245');
+        if (eating || carry) piece(sphere, 0, eating ? 0.45 + 0.019 * sin(t * 10) : 0.314, 0.184, 0.085, 0.079, 0.079, '#f9b245');
     }
     return {
         list,
-        update(v, t, dt, motion) {
+        update(v, t, dt, motion, walls) {
             sphere.count = robe.count = 0;
-            for (let i = 0; i < v.bodies + min(64, v.population); i++) pose(list[i], v, t, motion ? dt : 0, motion);
+            const count = advanceCrowd(list, v, t, dt, motion, walls);
+            shadow.count = count;
+            for (let i = 0; i < count; i++) pose(list[i], v, t);
+            shadow.instanceMatrix.needsUpdate = true;
             for (const mesh of [sphere, robe]) {
                 mesh.instanceMatrix.needsUpdate = true;
                 if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;

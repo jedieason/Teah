@@ -13,21 +13,49 @@ const ochre = '#edb37d',
     steel = '#938078',
     gold = '#fbac46',
     bulb = '#ffdb73',
-    red = '#da5234',
-    blue = '#718abe';
+    red = '#df6241',
+    blue = '#8295b0';
 
 export const granary = V(2.57, 0.58, 2.37);
 export function district(scene, r, stage, shapes, materials, lights) {
     const group = new T.Group();
     const { set, point, put, box, lit, ring, tube, shade, finish } = workshop(group, shapes, materials);
     const lamp = (x, y, z, d) => lights.push({ at: point(x, y, z), size: d, stage });
-    function shell(radius, h, tint = cream) {
+    const walls = (group.userData.walls = []);
+    function obstacle(x, z, radius) {
+        const here = point(x, 0, z);
+        if (here.length() < 9) walls.push({ x: here.x, z: here.z, radius: here.distanceTo(point(x + radius, 0, z)) });
+    }
+    function shell(radius, h, tint = cream, shape = 'wall') {
+        obstacle(0, 0, radius);
         shade(0, 0, radius * 3.25, radius * 3.25);
-        put('wall', 0, 0, 0, radius, h, radius, tint, 0, 0, 0, 'sand');
+        put(shape, 0, 0, 0, radius, h, radius, tint, 0, 0, 0, 'sand');
         ring(0, h * 0.983, 0, 0.896 * radius, 0.061, cream);
     }
     function roof(radius, h, depth, tint, band) {
-        ring(0, h + 0.035, 0, radius * 1.048, 0.111, band ? '#b68158' : ochre);
+        ring(0, h + 0.038, 0, radius * 1.037, 0.102, band ? '#ae7955' : '#e2a06b');
+        // Stone segments under the dome, with irregular joints and worn edges.
+        const n = band ? 26 : 21;
+        for (let j = 0; j < n; j++) {
+            const a = (j * tau) / n,
+                rad = radius * 1.031;
+            const tint = j % 4 === 1 ? '#ba815b' : j % 3 === 1 ? '#d7986a' : '#e6a471';
+            if (!band || j % 4 === 0)
+                put(
+                    'box',
+                    rad * sin(a),
+                    h + 0.053 + 0.008 * cos(5 * a),
+                    rad * cos(a),
+                    radius * (tau / n - 0.023),
+                    0.065 + 0.019 * sin(a * 4),
+                    0.023,
+                    tint,
+                    0,
+                    a,
+                    0.034 * sin(7 * a),
+                    'sand'
+                );
+        }
         if (band) {
             for (let i = 0; i < 38; i++) {
                 const a = (i * tau) / 38;
@@ -40,12 +68,16 @@ export function district(scene, r, stage, shapes, materials, lights) {
     function entry(angle, radius, y, w, h, window = false) {
         const xx = sin(angle),
             zz = cos(angle),
-            rad = radius * (window ? 0.952 : 0.978),
+            rad = radius * (window ? 0.938 : 0.978),
             sy = h / 2.52;
         const arch = (shape, distance, width, height, depth, c, kind = 'trim') =>
             put(shape, xx * distance, y, zz * distance, width, height, depth, c, 0, angle, 0, kind);
-        arch('door', rad + 0.015, w, sy, 0.094, dark);
-        arch('casing', rad - 0.012, w * 1.27, sy * 1.105, 0.251, window ? clay : ochre, 'sand');
+        const depth = window ? 0.13 : w > 0.5 ? 0.663 : 0.31;
+        const mainGate = w > 0.5;
+        const back = rad - depth + 0.073;
+        arch('casing', rad + 0.123 - depth / 2, w * 1.354, sy * 1.166, depth, window ? clay : cream, 'sand');
+        arch('casing', rad + 0.107 - depth / 2, w * 1.236, sy * 1.084, depth, window ? ochre : clay, 'sand');
+        arch('door', window ? rad + 0.012 : mainGate ? 0.17 : back - 0.041, w * (mainGate ? 1.89 : 1.103), sy * 1.09, 0.095, dark);
         if (window) {
             arch('door', rad + 0.074, w * 0.76, sy * 0.91, 0.026, '#ffb636', 'light');
             const cross = (x, y0, width, height, col) =>
@@ -55,15 +87,35 @@ export function district(scene, r, stage, shapes, materials, lights) {
             cross(0, y + h * 0.18, w * 1.61, 0.02, dark);
             cross(0, y, w * 2.38, 0.058, clay);
             lamp(xx * (rad + 0.135), y + h * 0.48, zz * (rad + 0.135), w * 6.15);
+        } else if (mainGate) {
+            // A walk-in portico with a vaulted ceiling and a lit room beyond it.
+            arch('casing', 0.799, w * 1.24, sy * 1.108, 1.224, '#976342', 'sand');
+            box(0, 0.032, 1.165, 1.572, 0.064, 2.022, clay);
+            box(0, 0.049, 2.053, 1.678, 0.061, 0.349, ochre);
+            for (const d of [-1, 1]) {
+                const x = 0.591 * d;
+                box(x, 0.564, 1.445, 0.123, 1.124, 0.13, dark);
+                for (const dy of [0.133, 0.862, 1.081]) box(x, dy, 1.451, 0.159, 0.067, 0.161, steel);
+                box(d * 0.486, 0.352, 0.694, 0.228, 0.638, 0.392, '#76412a');
+                crate(0.471 * d, 1.038, 0.256, 0.072);
+                box(d * 0.51, 0.734, 1.151, 0.08, 0.09, 0.093, iron);
+            }
+            box(0.145, 0.733, 0.365, 0.476, 0.628, 0.157, iron);
+            for (let i of [-1, 1]) for (let j of [-1, 1]) lit(0.145 + i * 0.097, 0.733 + j * 0.127, 0.462, 0.165, 0.214, 0.032, '#ffb22d');
+            lamp(0.145, 0.744, 0.56, 1.034);
+            box(-0.238, 0.296, 0.612, 0.579, 0.555, 0.381, '#80452e');
+            box(-0.238, 0.578, 0.611, 0.634, 0.069, 0.432, clay);
+            tube(-0.356, 0.709, 0.72, 0.062, 0.172, steel);
+            lit(-0.356, 0.801, 0.726, 0.101, 0.082, 0.106, gold);
         } else {
-            arch('door', rad + 0.081, w * 0.843, sy * 0.923, 0.054, '#784435');
+            arch('door', back + 0.046, w * 0.941, sy * 0.98, 0.064, '#693a2b');
             for (let i = -2; i <= 2; i++) {
                 const u = i * 0.321 * w;
                 const hh = h * (i === 0 ? 0.86 : 0.76);
                 box(
-                    xx * (rad + 0.117) + zz * u,
+                    xx * (back + 0.087) + zz * u,
                     y + hh * 0.5,
-                    zz * (rad + 0.117) - xx * u,
+                    zz * (back + 0.087) - xx * u,
                     w * 0.298,
                     hh,
                     0.023,
@@ -73,20 +125,20 @@ export function district(scene, r, stage, shapes, materials, lights) {
                 );
             }
             // A narrow, recessed transom above the split doors.
-            box(xx * (rad + 0.142), y + h * 0.668, zz * (rad + 0.142), w * 0.944, h * 0.154, 0.039, dark, 0, angle);
+            box(xx * (back + 0.112), y + h * 0.668, zz * (back + 0.112), w * 0.944, h * 0.154, 0.039, dark, 0, angle);
             for (let j = -1; j <= 1; j++) {
                 const u = w * 0.27 * j;
-                lit(xx * (rad + 0.165) + zz * u, y + h * 0.67, zz * (rad + 0.165) - xx * u, w * 0.206, h * 0.104, 0.02, bulb, angle);
+                lit(xx * (back + 0.135) + zz * u, y + h * 0.67, zz * (back + 0.135) - xx * u, w * 0.206, h * 0.104, 0.02, bulb, angle);
             }
-            lamp(xx * (rad + 0.202), y + h * 0.67, zz * (rad + 0.202), w * 1.92);
+            lamp(xx * (back + 0.182), y + h * 0.67, zz * (back + 0.182), w * 1.92);
             for (const side of [-1, 1]) {
                 const u = w * 0.175 * side;
-                box(xx * (rad + 0.148) + zz * u, y + h * 0.381, zz * (rad + 0.148) - xx * u, 0.03, h * 0.119, 0.038, iron, 0, angle);
+                box(xx * (back + 0.118) + zz * u, y + h * 0.381, zz * (back + 0.118) - xx * u, 0.03, h * 0.119, 0.038, iron, 0, angle);
             }
-            box(xx * (rad + 0.168), y + 0.048, zz * (rad + 0.168), 2.62 * w, 0.093, 0.44, clay, 0, angle);
+            box(xx * (rad + 0.139), y + 0.048, zz * (rad + 0.139), 2.62 * w, 0.088, 0.56, clay, 0, angle);
             box(xx * (rad + 0.275), y + 0.027, zz * (rad + 0.275), 2.98 * w, 0.057, 0.55, ochre, 0, angle);
             for (let d of [-1, 1]) {
-                const u = w * 1.43 * d;
+                const u = w * 1.53 * d;
                 const x = xx * rad + zz * u,
                     z = zz * rad - xx * u;
                 box(x, y + h * 0.703, z, 0.101, 0.193, 0.113, iron, 0, angle);
@@ -96,6 +148,7 @@ export function district(scene, r, stage, shapes, materials, lights) {
         }
     }
     function tank(x, z, size) {
+        obstacle(x, z, 0.203 * size);
         tube(x, 0.37 * size, z, 0.219 * size, 0.735 * size, steel);
         for (let i of [0.084, 0.59, 0.735]) tube(x, i * size, z, 0.237 * size, 0.038 * size, iron);
         tube(x, 0.812 * size, z, 0.085 * size, 0.172 * size, dark);
@@ -130,7 +183,16 @@ export function district(scene, r, stage, shapes, materials, lights) {
         put('saucer', x - 0.344 * scale, y + 0.793 * scale, z, 0.443 * scale, 0.11 * scale, 0.443 * scale, iron, 0.36, 0, 0.56);
         tube(x - 0.435 * scale, y + 0.893 * scale, z + 0.05 * scale, 0.018 * scale, 0.422 * scale, iron, 0.36, 0, 0.56);
     }
+    function jug(x, z, s, c) {
+        obstacle(x, z, 0.225 * s);
+        shade(x, z, s * 0.96, s * 0.81);
+        put('jug', x, 0.004, z, s, s, s, c, 0, 0, 0, 'sand');
+        tube(x, 0.67 * s, z, 0.139 * s, 0.067 * s, ochre);
+        tube(x, 0.709 * s, z, 0.096 * s, 0.014 * s, dark);
+        tube(x, 0.418 * s, z, 0.245 * s, 0.043 * s, clay);
+    }
     function crate(x, z, size, y = 0) {
+        if (!y) obstacle(x, z, size * 0.53);
         const h = y + 0.42 * size;
         box(x, h, z, size, size * 0.84, size, '#9e6747');
         box(x, h, z + size * 0.505, size * 0.76, size * 0.596, size * 0.042, '#704535');
@@ -148,14 +210,41 @@ export function district(scene, r, stage, shapes, materials, lights) {
                 put('valance', u, h - 0.311, z + d, w / n, 0.146, 1, c);
             }
         for (let dx of [-1, 1]) {
-            tube(x + dx * w * 0.497, h * 0.48, z + d, 0.032, h * 0.978, dark);
-            tube(x + dx * w * 0.497, h * 0.527, z, 0.034, h * 1.053, dark);
-            tube(x + dx * w * 0.497, h - 0.114, z + d, 0.047, 0.127, steel);
+            tube(x + dx * w * 0.497, (h - 0.15) * 0.5, z + d, 0.024, h - 0.15, '#7b4935');
+            tube(x + dx * w * 0.497, h * 0.51, z, 0.026, h * 1.02, '#7b4935');
+            const pole = x + dx * w * 0.497;
+            obstacle(pole, z + d, 0.048);
+            tube(pole, h - 0.16, z + d, 0.039, 0.072, steel);
+            tube(pole, h - 0.125, z + d, 0.033, 0.026, ochre);
+            tube(pole, 0.073, z + d, 0.058, 0.138, steel);
+            for (let i = 0; i < 3; i++) tube(pole, h - 0.219 - i * 0.024, z + d, 0.031, 0.015, clay);
         }
-        tube(x, h - 0.242, z + d, 0.017, w, dark, 0, 0, PI / 2);
+        // Rope hem follows the downward curve of the cloth between posts.
+        for (let j = 0; j < 12; j++) {
+            const u = (j + 0.5) / 12 - 0.5;
+            const drop = striped ? 0 : (1 - 4 * u * u) * 0.129;
+            const slope = striped ? 0 : (1.032 * u) / w;
+            tube(
+                x + w * u,
+                h - 0.24 - drop,
+                z + d,
+                0.009,
+                (w / 12) * Math.hypot(1, slope) + 0.006,
+                striped ? ochre : col,
+                0,
+                0,
+                PI / 2 + Math.atan(slope)
+            );
+        }
         shade(x, z + d * 0.63, w * 1.31, d * 1.52);
     }
     function counter(x, z, w) {
+        for (const u of [-1, 0, 1]) obstacle(x + u * (w * 0.5 - 0.17), z, 0.264);
+        // Brass corner guards on the slatted market counter.
+        for (const d of [-1, 1]) {
+            box(x + w * 0.414 * d, 0.429, z + 0.285, 0.07, 0.122, 0.033, steel);
+            for (const y of [0.403, 0.45]) tube(x + w * 0.414 * d, y, z + 0.308, 0.012, 0.017, gold, PI / 2);
+        }
         box(x, 0.209, z, w, 0.405, 0.497, '#89543b');
         box(x, 0.41, z, w + 0.078, 0.064, 0.547, clay);
         for (let dx of [-1, 1]) box(x + dx * (w / 2 - 0.053), 0.214, z + 0.25, 0.084, 0.454, 0.072, dark);
@@ -185,20 +274,37 @@ export function district(scene, r, stage, shapes, materials, lights) {
         set(x, z, angle, size);
         const tint = [cream, '#f0bf8e', '#ffd3a0', '#efb27c'][style % 4];
         const height = style === 3 ? 1.66 : 1.36;
-        shell(1.16, height, tint);
+        shell(1.16, height, tint, style === 3 ? 'tall' : 'cottage');
         roof(0.862, height, 0.715, tint, style === 3);
         entry(0, 1.16, 0, 0.256, 0.96);
         for (let a of [1.14, -1.11, 2.69]) entry(a, 1.16, 0.469, 0.137, 0.439, true);
-        for (let i = 0; i < 3; i++) box(-0.29 + i * 0.13, height - 0.161, 1.065, 0.081, 0.132, 0.058, iron);
+        box(-0.164, height - 0.177, 1.054, 0.418, 0.156, 0.05, clay);
+        for (let i = 0; i < 3; i++) {
+            box(-0.29 + i * 0.13, height - 0.161, 1.065, 0.085, 0.123, 0.058, iron);
+            for (let row of [0, 1, 2]) box(-0.29 + i * 0.13, height - 0.202 + row * 0.043, 1.094, 0.071, 0.011, 0.008, steel);
+        }
         // Conduits, junction boxes and two ceramic vents on the blind wall.
         for (const x of [0.711, 0.787]) {
             tube(x, height * 0.427, -0.843, 0.027, height * 0.89, steel);
             box(x, height * 0.821, -0.862, 0.064, 0.091, 0.09, iron);
         }
         box(0.725, 0.387, -0.926, 0.215, 0.267, 0.108, steel, 0, -0.649);
-        for (const a of [-2.463, -2.16]) {
-            put('disk', sin(a) * 1.063, height * 0.644, cos(a) * 1.063, 0.102, 0.119, 0.102, clay, PI / 2, a);
-            tube(sin(a) * 1.119, height * 0.644, cos(a) * 1.119, 0.07, 0.054, dark, PI / 2, a);
+        if (stage >= 6 && style !== 3) entry(-2.172, 1.16, 0.37, 0.122, 0.432, true);
+        for (const a of stage >= 6 && style !== 3 ? [] : [-2.463, -2.16]) {
+            put('disk', sin(a) * 1.063, height * 0.644, cos(a) * 1.063, 0.082, 0.119, 0.082, clay, PI / 2, a);
+            tube(sin(a) * 1.119, height * 0.644, cos(a) * 1.119, 0.056, 0.054, dark, PI / 2, a);
+        }
+        // Weathered service plate, stone footings and a projecting drain.
+        for (const side of [-1, 1]) {
+            const a = 1.806 * side;
+            const x = sin(a),
+                z = cos(a);
+            put('box', x * 1.067, height * 0.742, z * 1.067, 0.129, 0.208, 0.089, clay, 0, a, 0, 'sand');
+            tube(x * 1.132, height * 0.799, z * 1.132, 0.05, 0.236, steel, PI / 2, a);
+            for (let j = 0; j < 4; j++) {
+                const b = side * (0.49 + j * 0.293);
+                put('rock', sin(b) * 1.16, 0.029, cos(b) * 1.16, 0.144 + j * 0.015, 0.058 + 0.061 * cos(b), 0.12, ochre, 0, b, 0, 'sand');
+            }
         }
         if (style === 2) shelter(0.277, 1.126, 1.21, 0.796, 1.311, red);
         if (style === 1) dish(0.56, height + 0.38, -0.15, 0.881);
@@ -213,10 +319,14 @@ export function district(scene, r, stage, shapes, materials, lights) {
         // Geometric light strips on a recessed enamel sign.
         box(0, 1.701, 1.892, 1.918, 0.416, 0.128, '#bc7d4e');
         box(0, 1.701, 1.978, 1.827, 0.35, 0.1, dark);
+        for (const d of [-1, 1]) {
+            box(0.951 * d, 1.705, 1.961, 0.058, 0.404, 0.095, clay);
+            for (const y of [1.555, 1.823]) tube(0.945 * d, y, 2.012, 0.021, 0.032, gold, PI / 2);
+        }
         for (let j = 0; j < 9; j++) {
             const x = (j - 4) * 0.173;
-            lit(x, 1.764, 2.037, 0.116, 0.027, 0.023, bulb);
-            lit(x + 0.038, 1.702, 2.037, 0.022, 0.137, 0.027, bulb);
+            put('box', x, 1.763, 2.037, 0.118, 0.029, 0.023, bulb, 0, 0, 0.19 * sin(j * 2), 'light');
+            put('box', x + 0.024, 1.702, 2.037, 0.027, 0.137, 0.027, bulb, 0, 0, 0.61 * cos(4 * j), 'light');
             if (j % 3 !== 1) lit(x - 0.025, 1.642, 2.037, 0.101, 0.024, 0.028, gold);
             if (j % 2 === 0) lit(x - 0.044, 1.711, 2.037, 0.024, 0.106, 0.027, gold);
         }
@@ -227,7 +337,7 @@ export function district(scene, r, stage, shapes, materials, lights) {
     }
     function hall() {
         set(1.63, -4.24, -0.125);
-        shell(1.89, 1.91, '#f7c58c');
+        shell(1.89, 1.91, '#f9ce9a', 'hall');
         roof(1.471, 1.91, 0.941, '#f8cb98');
         entry(0, 1.89, 0, 0.681, 1.422);
         for (let a of [-1.09, 1.09, 1.68, -1.68, 2.71, -2.71]) entry(a, 1.89, 0.492, 0.168, 0.543, true);
@@ -237,6 +347,13 @@ export function district(scene, r, stage, shapes, materials, lights) {
             counter(1.725 * i, 1.929, 0.86);
             fruits(1.725 * i, 1.929);
             crate(2.193 * i, 2, 0.351);
+            crate(2.217 * i, 1.975, 0.271, 0.296);
+            crate(2.289 * i, 2.307, 0.241);
+            tube(1.299 * i, 1.264, 2.13, 0.011, 0.388, iron);
+            tube(1.299 * i, 1.069, 2.13, 0.076, 0.046, dark);
+            lit(1.299 * i, 0.989, 2.13, 0.092, 0.137, 0.09, gold);
+            tube(1.299 * i, 0.907, 2.13, 0.069, 0.038, iron);
+            lamp(1.299 * i, 0.989, 2.186, 0.72);
         }
         mast(-1.816, -0.497, 1.447);
         tank(1.86, -0.24, 1.4);
@@ -249,6 +366,10 @@ export function district(scene, r, stage, shapes, materials, lights) {
         put('portal', 0, 0, -1.46, 2.25, 1.916, 0.29, '#432c31');
         put('vault', 0, 0, 1.589, 2.21, 1.882, 0.208, ochre, 0, 0, 0, 'sand');
         put('vault', 0, 0, 1.425, 2.12, 1.81, 0.132, iron);
+        for (let i = 0; i < 3; i++) {
+            put('vault', 0, 0.018, -1.06 + 0.91 * i, 2.017, 1.738, 0.092, '#765950');
+            for (const side of [-1, 1]) box(side * 1.836, 0.36, -1.06 + 0.91 * i, 0.21, 0.718, 0.175, steel);
+        }
         for (let i of [-1, 0, 1]) {
             lit(i * 1.398, i ? 1.522 : 2.073, 1.492, 0.23, 0.065, 0.084, '#ffb137');
             lamp(i * 1.398, i ? 1.522 : 2.073, 1.541, 0.976);
@@ -286,9 +407,11 @@ export function district(scene, r, stage, shapes, materials, lights) {
         home(-3.538, -1.91, 0.941, 0.371, 1);
         home(3.139, 1.086, 0.822, -0.815, 0);
         set(0, 0);
-        shelter(2.45, 1.94, 1.894, 0.926, 1.538, red);
+        shelter(2.45, 1.94, 1.894, 0.926, 1.538, '#a093ac');
         counter(2.57, 2.37, 1.13);
         crate(1.686, 2.576, 0.353);
+        jug(1.759, 2.971, 0.527, '#ae5630');
+        jug(3.031, 2.891, 0.43, ochre);
         mast(3.893, 1.966, 0.754);
         crate(3.416, 2.526, 0.321);
         crate(3.406, 2.526, 0.248, 0.273);
@@ -315,6 +438,8 @@ export function district(scene, r, stage, shapes, materials, lights) {
         counter(0, 0.628, 1.262);
         fruits(0, 0.628);
         crate(-0.784, 0.886, 0.351);
+        jug(0.669, 1.188, 0.646, '#a94827');
+        jug(0.384, 1.264, 0.439, clay);
         shelter(0.479, -3.216, 2.366, 1.127, 1.8, red);
         tower(6.807, -3.756, 1.27);
     }

@@ -7,14 +7,14 @@ import { storage, clearAccountCache, suspendAccount, resumeAccount } from '../..
 const el = (tag, text, parent) => { const node = document.createElement(tag); if (text != null) node.textContent = text; parent?.append(node); return node; };
 const button = (text, parent, action, className = 'secondary-button') => { const b = el('button', text, parent); b.type = 'button'; b.className = className; b.onclick = async () => { b.disabled = true; try { await action(); } catch (e) { window.alert(e.message || '操作失敗，請重試。'); } finally { b.disabled = false; } }; return b; };
 const download = (value, name) => { const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' })); const a = el('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
-export function mountLearningHub({ host, activate, onNavigateHome, alert, current } = {}) {
+export function mountLearningHub({ host, activate, onNavigateHome, alert, current, getCatalog } = {}) {
     const sync = el('p', '', document.querySelector('.home-content')); sync.className = 'sync-status'; sync.setAttribute('role', 'status');
     window.addEventListener('sync-status', ({ detail }) => { sync.textContent = detail.error ? '資料已保存在此裝置，尚未同步；連線後會重試。' : detail.pending ? `${detail.pending} 筆紀錄等待同步` : ''; });
     const dialog = el('dialog', null, document.body); dialog.className = 'learning-dialog';
     const open = title => { dialog.classList.toggle('learning-panel', ['資料與隱私', '內容回報進度'].includes(title)); dialog.setAttribute('aria-label', title); dialog.replaceChildren(); const header = el('div', null, dialog); header.className = 'learning-header'; el('h2', title, header); button('關閉', header, () => dialog.close(), 'secondary-button'); dialog.showModal(); const body = el('div', null, dialog); body.className = 'panel-body'; return body; };
     const requireUser = () => { if (!auth.currentUser) { alert?.('請先登入以使用學習紀錄。'); return false; } return true; };
 
-    let disposeVillage;
+    let disposeVillage, catalog;
     const close = () => {
         disposeVillage?.();
         disposeVillage = null;
@@ -28,14 +28,17 @@ export function mountLearningHub({ host, activate, onNavigateHome, alert, curren
             button('返回題庫', host, onNavigateHome);
             return;
         }
-        disposeVillage = mountVillage(host, learningState.attempts, onNavigateHome);
+        disposeVillage = mountVillage(host, learningState.attempts, onNavigateHome, catalog);
     };
 
     const openLearning = async () => {
         if (!requireUser()) return;
         const uid = auth.currentUser.uid;
-        await loadLearning();
-        if (auth.currentUser?.uid === uid) activate();
+        const [, banks] = await Promise.all([loadLearning(), Promise.resolve(getCatalog?.()).catch(() => ({}))]);
+        if (auth.currentUser?.uid === uid) {
+            catalog = banks;
+            activate();
+        }
     };
     const openPrivacy = async () => {
         const body = open('資料與隱私');

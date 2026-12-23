@@ -37,7 +37,7 @@ export function renderVillage(canvas, state, context, onFailure) {
         try {
             const flash = state.motion ? Math.max(0, 1 - (time - burst) / 1.5) : 0;
             world.frame(time, dt, flash, state);
-            renderer.render(world.scene, world.camera);
+            world.render();
             canvas.dataset.ready = 'true';
             dirty = false;
             if (state.motion) schedule();
@@ -137,6 +137,7 @@ export function renderVillage(canvas, state, context, onFailure) {
                 if (object.material) resources.add(object.material);
                 if (object.material?.map) resources.add(object.material.map);
             });
+            world.dispose();
             resources.forEach((resource) => resource.dispose());
             renderer.dispose();
         }

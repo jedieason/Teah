@@ -1,36 +1,49 @@
 import * as T from '../../../vendor/three/three.module.min.js';
 import { V, random, tau, texture } from './geometry.js';
 
-// Seamless multi-scale sand grain, in linear space. World-space projection keeps
-// the grain size the same on large domes and small recessed window surrounds.
-function grain() {
-    const size = 512,
-        r = random(173);
-    const pixels = new Float32Array(size * size);
-    for (const [n, weight] of [
-        [8, 15],
-        [32, 24],
-        [64, 17],
+// The same tile stores pigment, two slopes and chipped patches. Precomputing
+// slopes keeps the relief stable on curved walls and as the camera pans.
+function plaster() {
+    const n = 512,
+        randomValue = random(173),
+        height = new Float32Array(n * n);
+    for (const [size, weight] of [
+        [4, 26],
+        [8, 19],
+        [16, 19],
+        [32, 27],
+        [64, 24],
         [128, 21],
-        [256, 21],
-        [512, 39]
+        [256, 18],
+        [512, 19]
     ]) {
-        const lattice = Float32Array.from({ length: n * n }, () => r() - 0.5);
-        const at = (x, y) => lattice[(y % n) * n + (x % n)];
-        for (let y = 0; y < size; y++)
-            for (let x = 0; x < size; x++) {
-                const a = (x * n) / size,
-                    b = (y * n) / size,
+        const lattice = Float32Array.from({ length: size * size }, () => randomValue() - 0.5);
+        const at = (x, y) => lattice[(y % size) * size + (x % size)];
+        for (let y = 0; y < n; y++)
+            for (let x = 0; x < n; x++) {
+                const a = (x * size) / n,
+                    b = (y * size) / n,
                     i = Math.floor(a),
-                    j = Math.floor(b),
-                    u = a - i,
+                    j = Math.floor(b);
+                const u = a - i,
                     v = b - j;
-                pixels[y * size + x] +=
+                height[y * n + x] +=
                     weight * ((1 - v) * ((1 - u) * at(i, j) + u * at(i + 1, j)) + v * ((1 - u) * at(i, j + 1) + u * at(i + 1, j + 1)));
             }
     }
-    const bytes = Uint8Array.from(pixels, (x) => Math.min(255, Math.max(0, 185 + x)));
-    const map = new T.DataTexture(bytes, size, size, T.RedFormat);
+    const bytes = new Uint8ClampedArray(n * n * 4);
+    const value = (x, y) => height[((y + n) % n) * n + ((x + n) % n)];
+    for (let y = 0; y < n; y++)
+        for (let x = 0; x < n; x++) {
+            const i = (y * n + x) * 4;
+            const h = value(x, y),
+                patch = (h + value(x + 1, y) + value(x, y + 1)) * 0.333;
+            bytes[i] = 128 + h * 1.9;
+            bytes[i + 1] = 128 + 2.2 * (value(x - 2, y) - value(x + 2, y)) + 2.8 * (value(x - 6, y) - value(x + 6, y));
+            bytes[i + 2] = 128 + 2.2 * (value(x, y - 2) - value(x, y + 2)) + 2.8 * (value(x, y - 6) - value(x, y + 6));
+            bytes[i + 3] = (-patch - 21) * 44;
+        }
+    const map = new T.DataTexture(new Uint8Array(bytes.buffer), n, n, T.RGBAFormat);
     map.wrapS = map.wrapT = T.RepeatWrapping;
     map.magFilter = T.LinearFilter;
     map.minFilter = T.LinearMipmapLinearFilter;
@@ -39,9 +52,20 @@ function grain() {
     return map;
 }
 
-export function finishes() {
-    const sand = new T.MeshLambertMaterial({ map: grain(), vertexColors: true });
-    sand.onBeforeCompile = (shader) => {
+// Triplanar projection in world space keeps a constant grain size across
+// façades, lintels, the ground and instanced distant mesas.
+function weathered(map, type) {
+    const stone = type === 'stone',
+        cloth = type === 'cloth';
+    const material = new T.MeshStandardMaterial({
+        map,
+        vertexColors: true,
+        side: stone ? T.FrontSide : T.DoubleSide,
+        roughness: stone ? 0.92 : cloth ? 0.86 : 0.55,
+        metalness: stone || cloth ? 0 : 0.25
+    });
+    material.customProgramCacheKey = () => type;
+    material.onBeforeCompile = (shader) => {
         shader.vertexShader =
             'varying vec3 vSand;\n' +
             shader.vertexShader.replace(
@@ -56,16 +80,41 @@ export function finishes() {
             );
         shader.fragmentShader =
             'varying vec3 vSand;\n' +
-            shader.fragmentShader.replace(
-                '#include <map_fragment>',
-                `
-      vec3 planes = abs(normalize(cross(dFdx(vSand),dFdy(vSand))));
-      planes = pow(planes,vec3(4.));
-      planes /= max(dot(planes,vec3(1.)),.001);
-      vec3 grain = vec3(texture2D(map,vSand.yz*.36).r,texture2D(map,vSand.xz*.36).r,texture2D(map,vSand.xy*.36).r);
-      diffuseColor.rgb *= .044+1.296*dot(planes,grain);`
-            );
+            shader.fragmentShader
+                .replace(
+                    '#include <map_fragment>',
+                    `
+        vec3 planes = abs(normalize(cross(dFdx(vSand), dFdy(vSand))));
+        planes = pow(planes,vec3(4.));
+        planes /= max(dot(planes,vec3(1.)),.001);
+        vec3 coord = vSand * ${stone ? '.39' : '.74'};
+        vec4 tx = texture2D(map,coord.yz);
+        vec4 ty = texture2D(map,coord.xz);
+        vec4 tz = texture2D(map,coord.xy);
+        vec4 dust=tx*planes.x+ty*planes.y+tz*planes.z;
+        vec3 bump=vec3(0.,tx.gb-.5)*planes.x+vec3(ty.g-.5,0.,ty.b-.5)*planes.y+vec3(tz.gb-.5,0.)*planes.z;
+        float base = (1.-smoothstep(.03,.58,vSand.y+.33*(dust.r-.5)))*(1.-planes.y);
+        float streak = texture2D(map,vec2(vSand.x*.981+vSand.z*.589,vSand.y*.168)).r;
+        float wear=dust.a*(.52+.48*streak);
+        diffuseColor.rgb *= 1.+(dust.r-.5)*${stone ? '.55' : '.52'} - wear*${stone ? '.244' : '.14'};
+        diffuseColor.rgb *= mix(vec3(1.),vec3(.71,.53,.44),base*.82);
+        diffuseColor.rgb *= 1.+(streak-.5)*.34*(1.-planes.y);
+        ${cloth ? 'diffuseColor.rgb *= 1.036+.067*sin(vSand.x*35.+vSand.y*8.+vSand.z*12.);' : ''}
+      `
+                )
+                .replace(
+                    '#include <normal_fragment_maps>',
+                    `
+        vec3 relief = mat3(viewMatrix)*bump;
+        normal = normalize(normal+ (relief - normal*dot(normal,relief))*${stone ? '.382' : '.19'});
+      `
+                );
     };
+    return material;
+}
+
+export function finishes() {
+    const map = plaster();
     const shade = texture(128, (c, n) => {
         const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
         g.addColorStop(0, '#ffffffec');
@@ -76,11 +125,12 @@ export function finishes() {
         c.fillRect(0, 0, n, n);
     });
     return {
-        sand,
+        sand: weathered(map, 'stone'),
+        cloth: weathered(map, 'cloth'),
         produce: new T.MeshLambertMaterial({ vertexColors: true }),
-        trim: new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }),
-        light: new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }),
-        shade: new T.MeshBasicMaterial({ vertexColors: true, map: shade, transparent: true, depthWrite: false, opacity: 0.53 })
+        trim: weathered(map, 'metal'),
+        light: new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, color: new T.Color(2.15, 1.65, 1.14) }),
+        shade: new T.MeshBasicMaterial({ vertexColors: true, map: shade, transparent: true, depthWrite: false, opacity: 0.68 })
     };
 }
 
@@ -112,26 +162,48 @@ function arch(rise, inner) {
     return g;
 }
 
+// Extend the adobe around an arched opening, leaving the entry itself
+// hollow. The back of a doorway is recessed behind the rounded jambs.
+function facade(profile, width, height) {
+    const g = lathe(profile, 96);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+        const a = (Math.floor(i / profile.length) * tau) / 96;
+        const x = Math.abs(Math.sin(a)) / width;
+        if (Math.cos(a) <= 0 || x > 1.08 || pos.getY(i) >= 0.99) continue;
+        const cut = height * (0.664 + 0.38 * Math.sqrt(1 - Math.min(1, x) ** 2));
+        const y = cut + (1 - cut) * Math.max(0, pos.getY(i));
+        const r = 1.014 - y * 0.102;
+        pos.setXYZ(i, Math.sin(a) * r, y, Math.cos(a) * r);
+        g.attributes.color.setXYZ(i, 0.952, 0.952, 0.952);
+    }
+    return g;
+}
+
 export function primitives() {
-    const wall = lathe(
-        [
-            [1, -0.04, 0.42],
-            [1, 0.06, 0.71],
-            [0.994, 0.16, 0.89],
-            [0.929, 0.83, 1],
-            [0.901, 0.956, 0.99],
-            [0.883, 0.99, 1],
-            [0.84, 1, 1],
-            [0, 1, 0.82]
-        ],
-        48
-    );
+    const profile = [
+        [1, -0.04, 0.42],
+        [1, 0.06, 0.71],
+        [0.994, 0.16, 0.89],
+        [0.971, 0.389, 0.965],
+        [0.946, 0.681, 0.99],
+        [0.929, 0.83, 1],
+        [0.907, 0.93, 0.98],
+        [0.898, 0.967, 0.99],
+        [0.883, 0.99, 1],
+        [0.84, 1, 1],
+        [0, 1, 0.82]
+    ];
+    const wall = lathe(profile, 48);
     const dome = lathe(
         Array.from({ length: 21 }, (_, i) => [Math.cos((i * Math.PI) / 40), Math.sin((i * Math.PI) / 40), i === 0 ? 0.76 : i === 1 ? 0.95 : 1]),
         48
     );
     const shapes = {
         wall,
+        cottage: facade(profile, 0.237, 0.706),
+        tall: facade(profile, 0.237, 0.579),
+        hall: facade(profile, 0.389, 0.745),
         dome,
         rim: lathe(
             [
@@ -145,11 +217,26 @@ export function primitives() {
             ],
             40
         ),
+        jug: lathe(
+            [
+                [0.125, 0, 0.49],
+                [0.169, 0.017],
+                [0.229, 0.216],
+                [0.247, 0.362],
+                [0.228, 0.471],
+                [0.178, 0.522],
+                [0.107, 0.556],
+                [0.114, 0.662]
+            ],
+            18
+        ),
         disk: new T.CylinderGeometry(1, 1, 1, 24),
-        rod: new T.CylinderGeometry(1, 1, 1, 8),
+        rod: new T.CylinderGeometry(1, 1, 1, 12),
         box: new T.BoxGeometry(),
         ball: new T.SphereGeometry(1, 16, 10),
         rock: new T.DodecahedronGeometry(1, 1),
+        leaf: new T.IcosahedronGeometry(1, 1),
+        stone: new T.DodecahedronGeometry(1, 3),
         shrub: new T.IcosahedronGeometry(1, 0),
         contact: new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
         door: arch(1.52, 0),
@@ -157,8 +244,8 @@ export function primitives() {
         vault: arch(0.29, 0.86),
         portal: arch(0.29, 0),
         saucer: new T.SphereGeometry(1, 28, 10, 0, tau, Math.PI / 2, Math.PI / 2),
-        tent: new T.PlaneGeometry(1, 1, 10, 14).rotateX(-Math.PI / 2),
-        stripe: new T.PlaneGeometry(1, 1, 1, 14).rotateX(-Math.PI / 2),
+        tent: new T.PlaneGeometry(1, 1, 28, 14).rotateX(-Math.PI / 2),
+        stripe: new T.PlaneGeometry(1, 1, 4, 14).rotateX(-Math.PI / 2),
         banner: new T.PlaneGeometry(1, 1, 24, 12),
         valance: new T.PlaneGeometry(1, 1, 12, 1)
     };
@@ -178,14 +265,26 @@ export function primitives() {
                 p.setZ(i, Math.sin(13 * x + 2 * y) * (1 - y) * 0.5);
                 p.setY(i, y + 0.136 * (0.5 - y) * sag);
             } else if (key === 'valance') p.setY(i, p.getY(i) - sag * 0.146);
-            else p.setY(i, -0.127 * Math.sin(Math.PI * z) - 0.239 * z - (key === 'stripe' ? 0 : sag * (0.168 - 0.05 * z)));
+            else
+                p.setY(
+                    i,
+                    -0.125 * Math.sin(Math.PI * z) -
+                        0.239 * z -
+                        (key === 'stripe'
+                            ? 0
+                            : sag * (0.18 - 0.051 * z) +
+                              0.029 * Math.cos(x * 17 + z) * Math.sin(Math.PI * z) +
+                              0.017 * Math.sin(32 * x + z) * Math.sin(Math.PI * z))
+                );
         }
         g.computeVertexNormals();
     }
-    const p = shapes.rock.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-        const k = 1 + 0.139 * Math.sin(5 * p.getX(i) + 3 * p.getY(i) - 2 * p.getZ(i));
-        p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
+    for (const key of ['stone', 'leaf', 'rock']) {
+        const p = shapes[key].attributes.position;
+        for (let i = 0; i < p.count; i++) {
+            const k = 1 + 0.112 * Math.sin(5 * p.getX(i) + 3 * p.getY(i) - 2 * p.getZ(i)) + 0.049 * Math.sin(11 * p.getZ(i) + 7 * p.getX(i));
+            p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
+        }
     }
     return shapes;
 }
@@ -207,6 +306,7 @@ export function workshop(parent, shapes, materials) {
             .setPosition(x, y, z);
     }
     function put(shape, x, y, z, w, h, d, tint, rx = 0, ry = 0, rz = 0, kind = 'trim') {
+        if (shape === 'tent' || shape === 'stripe' || shape === 'valance' || shape === 'banner') kind = 'cloth';
         const g = shapes[shape];
         if (!chunks.has(kind)) chunks.set(kind, { vertices: [], normals: [], colors: [], indices: [], uv: [] });
         const part = chunks.get(kind);
@@ -219,8 +319,15 @@ export function workshop(parent, shapes, materials) {
         normal.getNormalMatrix(combined);
         color.set(tint);
         const a = g.attributes;
+        const adobe = ['dome', 'wall', 'tall', 'cottage', 'hall', 'rim'].includes(shape);
         for (let i = 0; i < a.position.count; i++) {
             vec.fromBufferAttribute(a.position, i).applyMatrix4(combined);
+            if (adobe) {
+                const { x, y, z } = vec;
+                vec.y += 0.009 * Math.sin(x * 6.5 + z * 4.3) + 0.005 * Math.sin(15 * z - 9 * x + y);
+                vec.z += 0.008 * Math.sin(7 * x - 5 * y + 2 * z);
+                vec.x += 0.012 * Math.sin(3 * z + 5 * y);
+            }
             part.vertices.push(vec.x, vec.y, vec.z);
             vec.fromBufferAttribute(a.normal, i).applyNormalMatrix(normal);
             part.normals.push(vec.x, vec.y, vec.z);
@@ -244,7 +351,7 @@ export function workshop(parent, shapes, materials) {
             }
             g.setIndex(part.indices);
             const mesh = new T.Mesh(g, materials[kind]);
-            mesh.castShadow = mesh.receiveShadow = kind === 'sand' || kind === 'trim';
+            mesh.castShadow = mesh.receiveShadow = kind === 'sand' || kind === 'trim' || kind === 'cloth';
             parent.add(mesh);
         }
         chunks.clear();

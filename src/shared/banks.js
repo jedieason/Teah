@@ -12,3 +12,61 @@ export function bankTitle(key, catalog) {
     const title = catalog?.[key]?.title;
     return typeof title === 'string' && title.trim() ? title : key || '';
 }
+
+export function getArchivedBankKeys(catalog = {}) {
+    const archived = new Set();
+    if (!catalog) return archived;
+    const entries = Array.isArray(catalog) ? catalog.map(k => [k, {}])
+        : catalog instanceof Set ? [...catalog].map(k => [k, {}])
+        : Object.entries(catalog);
+
+    const activeKeys = new Set();
+    for (const [key, value] of entries) {
+        if (typeof key !== 'string') continue;
+        if (!key.startsWith('_Archive_')) {
+            activeKeys.add(key);
+            const clean = key.replace(/\.json$/, '');
+            activeKeys.add(clean);
+            activeKeys.add(clean.replace(/[.$#[\]/]/g, '_'));
+            if (value?.storageKey) {
+                activeKeys.add(value.storageKey);
+                activeKeys.add(value.storageKey.replace(/[.$#[\]/]/g, '_'));
+            }
+        }
+    }
+
+    for (const [key, value] of entries) {
+        if (typeof key !== 'string') continue;
+        if (key.startsWith('_Archive_')) {
+            archived.add(key);
+            const clean = key.replace(/^_Archive_/, '').replace(/\.json$/, '');
+            if (!activeKeys.has(clean)) {
+                archived.add(clean);
+                archived.add(clean.replace(/[.$#[\]/]/g, '_'));
+            }
+            if (value?.storageKey && !activeKeys.has(value.storageKey)) {
+                archived.add(value.storageKey);
+                archived.add(value.storageKey.replace(/[.$#[\]/]/g, '_'));
+            }
+        }
+    }
+    return archived;
+}
+
+export function isArchivedSource(m, catalog = null) {
+    if (!m) return false;
+    const quizKey = typeof m === 'string' ? m : m.quizKey || '';
+    const sourcePath = typeof m === 'object' ? m.sourcePath || '' : '';
+    const origin = typeof m === 'object' ? m.origin || '' : '';
+    if (quizKey.startsWith('_Archive_') || sourcePath.startsWith('_Archive_') || origin.startsWith('_Archive_')) return true;
+    if (catalog) {
+        const archived = catalog instanceof Set ? catalog : getArchivedBankKeys(catalog);
+        if (quizKey && archived.has(quizKey)) return true;
+        if (sourcePath && archived.has(sourcePath)) return true;
+        const cleanQuizKey = quizKey.replace(/^_Archive_/, '').replace(/\.json$/, '');
+        if (cleanQuizKey && archived.has(cleanQuizKey)) return true;
+        const cleanSource = sourcePath.replace(/^_Archive_/, '').replace(/\.json$/, '');
+        if (cleanSource && archived.has(cleanSource)) return true;
+    }
+    return false;
+}

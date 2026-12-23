@@ -183,6 +183,35 @@ try {
     await page.evaluate(async () => (await import('/src/services/outbox.js')).flushOutbox());
     assert.equal(await page.evaluate(() => Object.keys(window.__testDatabase.learning['test-user'].attempts).length), 3);
 
+    // Only subject statistics should skip archived sources. Include answers
+    // captured before a bank was archived, and an active bank in the same subject.
+    await page.evaluate(() => {
+        const db = window.__testDatabase;
+        db.quizCatalog['_Archive_舊題庫'] = { count: 2, storageKey: '舊代碼' };
+        const sample = { submittedAt: Date.now() - 3000, taxonomy: { subject: '藥理' }, sessionId: 'mixed' };
+        db.learning['test-user'].attempts = {
+            a: { ...sample, sourcePath: '藥理｜測試', isCorrect: true },
+            b: { ...sample, sourcePath: '舊題庫', isCorrect: false },
+            c: { ...sample, sourcePath: '舊代碼', isCorrect: false },
+            d: { ...sample, sourcePath: '_Archive_測驗', taxonomy: { subject: '典藏科目' }, isCorrect: false }
+        };
+        sessionStorage.setItem('test-db', JSON.stringify(db));
+    });
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('#homeLearning').evaluate(b => b.click());
+    await village.locator('.overview').waitFor();
+    assert.equal(await resource('book'), '4');
+    assert.equal(await resource('food'), '34');
+    await village.getByRole('button', { name: '科目表現' }).click();
+    assert.equal(await village.locator('.by-sub').count(), 1);
+    assert.match(await village.locator('.by-sub').textContent(), /藥理\s+1 次.*100%/s);
+    assert.match(await village.locator('.overview').textContent(), /作答 1次/);
+    await village.locator('.by-sub').click();
+    assert.match(await village.locator('.overview').textContent(), /作答 1次/);
+    await village.getByRole('button', { name: '測驗紀錄' }).click();
+    assert.match(await village.locator('.session').textContent(), /1 \/ 4 答對/);
+    await village.getByRole('button', { name: '每日作答' }).click();
+    assert.match(await village.locator('.overview').textContent(), /作答 4次/);
     assert.deepEqual(errors, []);
     console.log('Learning browser passed: removed custom quiz, proper learning page, metrics, return to library, durable retry.');
 } finally {

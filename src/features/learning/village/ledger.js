@@ -1,4 +1,5 @@
 import { summarize } from '../model.js';
+import { getArchivedBankKeys, isArchivedSource } from '../../../shared/banks.js';
 import { countStreak, groupedRows, subjectOf } from './history.js';
 import { icon, control } from './icons.js';
 
@@ -11,7 +12,9 @@ const percent = (value) => (value == null ? '—' : value + '%');
 const escape = (str) => str.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const pageSize = 6;
 
-export function mountLedger(el, navigate, selectDay) {
+export function mountLedger(el, navigate, selectDay, catalog) {
+    const archived = getArchivedBankKeys(catalog);
+    const activeSource = (event) => !isArchivedSource(event, archived) && !subjectOf(event).startsWith('_Archive_');
     const $ = (selector) => el.querySelector(selector);
     let tab = 0,
         page = 0,
@@ -133,10 +136,17 @@ export function mountLedger(el, navigate, selectDay) {
 
     function render() {
         hover = null;
-        days = data.days.map((d) => (subject === null ? d : { ...d, rows: d.rows.filter((e) => subjectOf(e) === subject) }));
+        // Apply the same scope to the subject list, totals and day drill-down only.
+        const bySubject = tab === 1 || subject !== null;
+        days = bySubject
+            ? data.days.map((d) => ({
+                  ...d,
+                  rows: d.rows.filter((e) => activeSource(e) && (subject === null || subjectOf(e) === subject))
+              }))
+            : data.days;
         const rows = days.flatMap((d) => d.rows);
         const stats = summarize(rows);
-        const streak = countStreak(data.events, days.at(-1).village.at, subject);
+        const streak = countStreak(bySubject ? data.events.filter(activeSource) : data.events, days.at(-1).village.at, subject);
         const active = days.filter((d) => d.rows.length).length;
         el.querySelectorAll('[data-tab]').forEach((b, i) => b.setAttribute('aria-pressed', tab === i));
         $('.period select').value = days.length;

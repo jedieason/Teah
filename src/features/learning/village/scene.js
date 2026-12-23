@@ -1,9 +1,10 @@
 import * as T from '../../../vendor/three/three.module.min.js';
 import { V, tau, random, glow } from './geometry.js';
 import { level, STAGES, districtCount } from './history.js';
-import { sky, landscape } from './desert.js';
+import { sky, landscape, sunDirections } from './desert.js';
 import { district, granary } from './outpost.js';
 import { primitives, finishes, workshop } from './sandstone.js';
+import { atmosphere } from './atmosphere.js';
 import { villagers } from './residents.js';
 
 const { sin, cos, min, max, hypot, PI } = Math;
@@ -36,15 +37,20 @@ function skiff(scene, shapes, materials) {
     return group;
 }
 function supplies(scene, r) {
-    const bags = new T.InstancedMesh(new T.DodecahedronGeometry(0.082), new T.MeshLambertMaterial(), 90);
+    const bags = new T.InstancedMesh(new T.DodecahedronGeometry(0.076, 1), new T.MeshLambertMaterial(), 90);
     const obj = new T.Object3D();
     for (let i = 0; i < 90; i++) {
-        obj.position.copy(granary).add(V(0.136 * ((i % 7) - 3), -0.109 + 0.117 * Math.floor(i / 21), 0.121 * ((Math.floor(i / 7) % 3) - 1)));
+        const layer = Math.floor(i / 21),
+            x = (i % 7) - 3,
+            z = (Math.floor(i / 7) % 3) - 1;
+        obj.position
+            .copy(granary)
+            .add(V(x * (0.133 - 0.007 * layer) + 0.033 * r(), -0.086 + layer * 0.093 + 0.031 * r() - 0.011 * x * x, z * 0.113 + 0.03 * r()));
         obj.rotation.y = r() * tau;
-        obj.scale.setScalar(0.91 + 0.21 * r());
+        obj.scale.setScalar(0.8 + 0.28 * r());
         obj.updateMatrix();
         bags.setMatrixAt(i, obj.matrix);
-        bags.setColorAt(i, new T.Color(i % 2 ? '#ed922e' : '#ffd259'));
+        bags.setColorAt(i, new T.Color(i % 2 ? '#ffae2c' : '#ffda61'));
     }
     bags.frustumCulled = false;
     scene.add(bags);
@@ -71,21 +77,33 @@ export function createScene(renderer, s) {
         camera = new T.PerspectiveCamera(26.7, 2, 0.1, 162);
     const r = random(7391);
     const horizon = sky(scene);
+    const air = atmosphere(renderer, camera);
     scene.fog = new T.Fog(0xf4b38f, 24, 68);
     const sun = new T.DirectionalLight(0xffdbac, 2.6);
-    sun.position.set(10, 9, -6);
+    sun.position.copy(sunDirections[0]).setY(0.584).setLength(26);
     sun.castShadow = true;
-    Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 0.1, far: 47 });
+    Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 0.1, far: 61 });
     const size = matchMedia('(pointer:coarse)').matches ? 1024 : 2048;
     sun.shadow.mapSize.set(size, size);
-    sun.shadow.normalBias = 0.022;
-    sun.shadow.bias = -0.00019;
+    sun.shadow.radius = 2.85;
+    sun.shadow.normalBias = 0.011;
+    sun.shadow.bias = -0.000087;
     const ambient = new T.HemisphereLight(0xffdfdb, 0xf3ac83, 1.86);
     const bounce = new T.DirectionalLight(0xffdecf, 0.56);
-    bounce.position.set(-5, 2, 6);
+    bounce.position.set(10, 3.3, 1.43);
     scene.add(sun, ambient, bounce);
+    const marketLamps = [
+        [1.621, 0.931, -3.201, 3],
+        [-2.264, 1.014, 0.125, 2],
+        [2.53, 0.981, 2.854, 0]
+    ].map(([x, y, z, stage]) => {
+        const lamp = new T.PointLight(0xff992a, 1, 2.41, 2);
+        lamp.position.set(x, y, z);
+        scene.add(lamp);
+        return { lamp, stage };
+    });
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = T.PCFSoftShadowMap;
+    renderer.shadowMap.type = T.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
     const materials = finishes(),
@@ -95,10 +113,11 @@ export function createScene(renderer, s) {
     const sections = Array.from({ length: STAGES.length + districtCount(s.total) }, (_, i) => district(scene, r, i, shapes, materials, lights));
     const vehicle = skiff(scene, shapes, materials);
     for (const g of Object.values(shapes)) g.dispose();
-    const people = villagers(scene, r);
+    const people = villagers(scene, r, materials);
+    let walls = [];
     const grain = supplies(scene, r);
     // Render window and lantern halos in one pass, in the same order as construction.
-    const lantern = new T.MeshBasicMaterial({ map: glow(), transparent: true, depthWrite: false, blending: T.AdditiveBlending, color: 0xff881e });
+    const lantern = new T.MeshBasicMaterial({ map: glow(), transparent: true, depthWrite: false, blending: T.AdditiveBlending, color: 0xff8612 });
     const halos = new T.InstancedMesh(new T.PlaneGeometry(), lantern, lights.length);
     halos.frustumCulled = false;
     scene.add(halos);
@@ -134,6 +153,10 @@ export function createScene(renderer, s) {
     return {
         scene,
         camera,
+        render() {
+            air.render(scene, distance, s.night);
+        },
+        dispose: air.dispose,
         resize(w, h) {
             width = w;
             height = h;
@@ -149,6 +172,9 @@ export function createScene(renderer, s) {
             if (stage !== last) {
                 sections.forEach((g, i) => (g.visible = i <= stage));
                 vehicle.visible = stage >= 4;
+                walls = sections.filter((g) => g.visible).flatMap((g) => g.userData.walls);
+                if (vehicle.visible)
+                    for (const dx of [-0.52, 0, 0.52]) walls.push({ x: vehicle.position.x + dx, z: vehicle.position.z - dx * 0.35, radius: 0.398 });
                 halos.count = lights.filter((light) => light.stage <= stage).length;
                 renderer.shadowMap.needsUpdate = true;
                 last = stage;
@@ -156,14 +182,15 @@ export function createScene(renderer, s) {
             // Market stalls display the surplus after reserving the next meal.
             materials.produce.visible = st.v.food > st.v.population;
             const night = st.night;
-            sun.intensity = night ? 1.02 : 2.26;
-            sun.color.set(night ? 0xa1afff : 0xffead1);
-            ambient.color.set(night ? 0xa2b5ee : 0xffdef0);
-            ambient.groundColor.set(night ? 0xb2777d : 0xfeb48d);
-            ambient.intensity = night ? 1.09 : 1.92;
-            bounce.intensity = night ? 0.159 : 0.43;
-            scene.fog.color.set(night ? 0x52436d : 0xe2a0a7);
-            lantern.opacity = night ? 1 : 0.79;
+            for (const light of marketLamps) light.lamp.intensity = light.stage > stage ? 0 : night ? 1.94 : 0.82;
+            sun.intensity = night ? 1.54 : 3.75;
+            sun.color.set(night ? 0xa1afff : 0xffdfba);
+            ambient.color.set(night ? 0xa2b5ee : 0xe1dcff);
+            ambient.groundColor.set(night ? 0xb2777d : 0xffbe8d);
+            ambient.intensity = night ? 1.15 : 1.856;
+            bounce.intensity = night ? 0.51 : 1.42;
+            scene.fog.color.set(night ? 0x52436d : 0xeaaa9d);
+            lantern.opacity = night ? 0.44 : 0.31;
         },
         reset,
         drag(dx, dy) {
@@ -175,8 +202,8 @@ export function createScene(renderer, s) {
         frame(t, dt, flash, st) {
             const f = st.motion && distance !== undefined ? 1 - Math.exp(-dt * 7) : 1;
             yaw += (angle - yaw) * f;
-            people.update(st.v, t, dt, st.motion);
-            if (!st.motion || t - time > 0.149) {
+            people.update(st.v, t, dt, st.motion, walls);
+            if (!st.motion || t - time > 0.085) {
                 time = t;
                 renderer.shadowMap.needsUpdate = true;
             }
@@ -187,7 +214,7 @@ export function createScene(renderer, s) {
             const expansion = close || follow ? 0 : min(0.36, max(0, last - 5) * 0.024);
             const portrait = max(0, 1 - min(1, aspect / 1.83));
             // Lift the camera clear of the roofs when circling behind the plaza.
-            const rise = follow ? 0.469 : close ? 0.443 * Math.abs(sin(yaw / 2)) : 0.12 * expansion + 0.32 * portrait;
+            const rise = follow ? 0.469 : close ? 0.443 * Math.abs(sin(yaw / 2)) : 0.06 * expansion + 0.32 * portrait;
             const targetPitch = min(1.426, aim + rise);
             const targetDistance = ((close ? 9.62 : 21.75) * (1 + expansion + portrait * 0.46)) / st.zoom;
             pitch = T.MathUtils.lerp(pitch ?? targetPitch, targetPitch, f);
@@ -203,10 +230,9 @@ export function createScene(renderer, s) {
                 halos.setMatrixAt(i, plane.matrix);
             }
             halos.instanceMatrix.needsUpdate = true;
-            scene.fog.near = distance - 1.08;
-            scene.fog.far = distance + 39;
-            // Retain the twin suns in the wider establishing shot of the outer wards.
-            horizon(aspect, yaw, pitch - 0.03 * expansion, st.night);
+            scene.fog.near = distance - 1.5;
+            scene.fog.far = distance + 41;
+            horizon(st.night);
         }
     };
 }

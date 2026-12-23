@@ -4510,6 +4510,7 @@ quizTitleLink.addEventListener('keydown', event => {
 installDialogBehavior();
 
 learningHub = mountLearningHub({
+    getCatalog: () => Object.keys(catalogData).length ? catalogData : readCatalog(),
     host: document.getElementById('learningPage'),
     activate: () => {
         if (mistakeView && mistakeView.style.display === 'flex') closeMistakeView();
