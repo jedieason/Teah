@@ -49,7 +49,7 @@ try {
     await prompt.fill(instructions); await dialog.getByRole('button', { name: '生成字卡', exact: true }).click();
     await dialog.getByText('AI 暫時無法生成字卡，請重試。', { exact: true }).waitFor();
     assert.equal(await prompt.inputValue(), instructions); assert.equal(await view.isVisible(), false); assert.equal(await countDecks(), 0);
-    assert.equal(requests[0].sources.length, 30); assert.equal(requests[0].sources[0].questionId, 'q1');
+    assert.equal(requests[0].sources.length, 30); assert.equal(requests[0].sources[0].questionId, 'q31');
     assert.ok(requests[0].sources.every(s => s.questionId !== 'mastered')); assert.equal(requests[0].instructions, instructions);
     mode = 'truncated'; await dialog.getByRole('button', { name: '生成字卡', exact: true }).click();
     await dialog.getByText('字卡未完整生成，請重試。', { exact: true }).waitFor(); assert.equal(await countDecks(), 0);

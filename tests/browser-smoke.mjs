@@ -109,11 +109,13 @@ try {
     await page.getByRole('option', { name: '全部科目', exact: true }).click();
     assert.equal(await page.locator('.review-card').count(), 3);
     await page.locator('#mistakeSubjectTrigger').click();
+    assert.equal(await page.locator('#mistakeSort').inputValue(), 'oldest');
+    assert.equal((await page.locator('#mistakeSortTrigger').innerText()).trim(), '最久未回顧');
     await page.locator('#mistakeSortTrigger').focus();
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    assert.equal(await page.locator('#mistakeSort').inputValue(), 'frequent');
+    assert.equal(await page.locator('#mistakeSort').inputValue(), 'recent');
     await page.locator('#mistakeSortTrigger').click();
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#mistakeView').isVisible(), true);

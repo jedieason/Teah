@@ -12,7 +12,7 @@ const el = (tag, className, text) => {
 const date = value => value ? new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric' }).format(value) : '日期未記錄';
 
 export function createNotebook({ root, getCache, getReviews, refresh, setStatus, practice, makeCards, renderMath, alert, isStarred, toggleStar, getCatalog, getSourceTitle }) {
-    let filters = { query: '', subject: [], quiz: '', status: 'active', sort: 'recent' };
+    let filters = { query: '', subject: [], quiz: '', status: 'active', sort: 'oldest' };
     let selected = new Set();
     let limit = 30;
     let visible = [];
@@ -35,6 +35,7 @@ export function createNotebook({ root, getCache, getReviews, refresh, setStatus,
         showAnswer.value = autoShowAnswers ? 'show' : 'hide';
         root.classList.toggle('notebook-show-answers', autoShowAnswers);
     }
+    if (sort) sort.value = filters.sort;
     const menus = [subjects, quizzes, showAnswer, sort].filter(Boolean).map(createSelectMenu);
     const cardsBtn = root.querySelector('#mistakeFlashcardsBtn');
     const eligibleCards = () => (selected.size ? visible.filter(m => selected.has(m.id)) : visible).filter(m => m.status !== 'mastered');
@@ -236,7 +237,7 @@ export function createNotebook({ root, getCache, getReviews, refresh, setStatus,
             empty.append(el('h3', '', filters.status === 'mastered' ? '尚無已熟悉的題目' : '目前沒有待複習的錯題'));
             empty.append(el('p', '', hasFilter ? '試試其他關鍵字，或清除篩選。' : '答錯的題目會保存在這裡。'));
             const reset = el('button', 'secondary-button', '清除篩選');
-            reset.onclick = () => { filters = { query: '', subject: [], quiz: '', status: 'all', sort: 'recent' }; search.value = ''; sort.value = 'recent'; render(); };
+            reset.onclick = () => { filters = { query: '', subject: [], quiz: '', status: 'all', sort: 'oldest' }; search.value = ''; sort.value = 'oldest'; render(); };
             if (hasFilter) empty.append(reset);
             content.append(empty);
         } else {

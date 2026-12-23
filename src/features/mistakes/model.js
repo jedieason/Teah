@@ -90,7 +90,7 @@ export function lastReviewedAt(m, reviews = null) {
     return latest || null;
 }
 
-export function filterMistakes(items, { query = '', subject = '', subjects = null, quiz = '', status = 'active', sort = 'recent', catalog = null, excludeArchived = false } = {}) {
+export function filterMistakes(items, { query = '', subject = '', subjects = null, quiz = '', status = 'active', sort = 'oldest', catalog = null, excludeArchived = false } = {}) {
     const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
     const rawSubjects = subjects ?? subject;
     const subjectList = (Array.isArray(rawSubjects) ? rawSubjects : [rawSubjects]).filter(Boolean);

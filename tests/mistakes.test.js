@@ -259,13 +259,14 @@ test('applyAttempt updates lastReviewed on correct review without clobbering las
     assert.equal(Object.values(legacyReviewed).includes(undefined), false);
 });
 
-test('oldest sort orders mistakes by lastReviewed after practice rather than original mistake time', () => {
+test('oldest sort is the default and orders mistakes by lastReviewed after practice rather than original mistake time', () => {
     const rows = flattenMistakes({
         '臨醫｜肝臟': {
             q1: { question: 'Q1', lastMistake: 100, lastReviewed: 500 },
             q2: { question: 'Q2', lastMistake: 200 }
         }
     });
+    assert.deepEqual(filterMistakes(rows).map(m => m.recordPath), ['q2', 'q1']);
     const ordered = filterMistakes(rows, { sort: 'oldest' });
     assert.deepEqual(ordered.map(m => m.recordPath), ['q2', 'q1']);
 });
