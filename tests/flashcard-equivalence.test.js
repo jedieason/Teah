@@ -289,4 +289,24 @@ test('spellingFeedback aligns reordered multiline items and ignores numbered lis
     assert.ok(!wrongExp.includes('Basal plasmacytosis'), 'matched expected line "5. Basal plasmacytosis" must not be marked wrong');
     assert.ok(!wrongExp.includes('1.'), 'numbered list prefix should not be marked wrong');
     assert.ok(wrongExp.includes('Paneth cell metaplasia'), 'missing line must still be highlighted');
+
+    // Intra-line reordered words (fibrosis) and singular/plural (strictures vs stricture)
+    const exp2 = [
+        '1. Fibrosis, chronic inflammation, and stricture of biliary tract around the hilum',
+        '2. Prominent ductular reaction in the portal area and abundant bile plugs (cholestasis)',
+        '3. Feathery degeneration of the hepatocytes'
+    ].join('\n');
+    const resp2 = [
+        'Chronic inflammation, fibrosis, and strictures around the hilum',
+        'prominent ductular reaction and bile plugs',
+        'feathery degeneration of the hepatocytes'
+    ].join('\n');
+    const diff2 = spellingFeedback(resp2, exp2);
+    const wrongResp2 = diff2.response.filter(p => p.incorrect).map(p => p.text).join(' ').toLowerCase();
+    const wrongExp2 = diff2.expected.filter(p => p.incorrect).map(p => p.text).join(' ').toLowerCase();
+    assert.ok(!wrongResp2.includes('fibrosis'), 'reordered word "fibrosis" must not be marked wrong');
+    assert.ok(!wrongResp2.includes('stricture'), 'singular/plural "strictures" vs "stricture" must not be marked wrong');
+    assert.ok(!wrongExp2.includes('fibrosis'), 'reordered word "Fibrosis" in expected must not be marked wrong');
+    assert.ok(!wrongExp2.includes('stricture'), 'singular/plural "stricture" in expected must not be marked wrong');
+    assert.ok(wrongExp2.includes('biliary'), 'genuinely missing "of biliary tract" must still be highlighted');
 });

@@ -124,7 +124,8 @@ export function isPluralOrSingularMatch(a, b) {
     if (w1 === w2) return true;
     const rules = [
         [/(?:ies)$/u, 'y'],
-        [/(?:es|s)$/u, ''],
+        [/(?:s)$/u, ''],
+        [/(?:es)$/u, ''],
         [/(?:i)$/u, 'us'],
         [/(?:ae)$/u, 'a'],
         [/(?:a)$/u, 'um'],
@@ -920,7 +921,8 @@ export function spellingFeedback(response, expected) {
 
         const n = tokA.length, m = tokB.length;
         const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
-        const same = (t1, t2) => t1.toLowerCase() === t2.toLowerCase();
+        const same = (t1, t2) => t1.toLowerCase() === t2.toLowerCase()
+            || (isWord(t1) && isWord(t2) && isPluralOrSingularMatch(t1, t2));
 
         for (let i = 1; i <= n; i++) {
             for (let j = 1; j <= m; j++) {
@@ -949,9 +951,44 @@ export function spellingFeedback(response, expected) {
             }
         }
 
+        // Second pass: match reordered content words that couldn't align sequentially in LCS
+        const reorderedA = new Array(n).fill(false);
+        const reorderedB = new Array(m).fill(false);
+        for (let aIdx = 0; aIdx < n; aIdx++) {
+            if (matchA[aIdx] || !isWord(tokA[aIdx])) continue;
+            if (tokA[aIdx].length < 3 && !isCJK(tokA[aIdx][0])) continue;
+            for (let bIdx = 0; bIdx < m; bIdx++) {
+                if (matchB[bIdx] || reorderedB[bIdx] || !isWord(tokB[bIdx])) continue;
+                if (same(tokA[aIdx], tokB[bIdx])) {
+                    reorderedA[aIdx] = true;
+                    reorderedB[bIdx] = true;
+                    break;
+                }
+            }
+        }
+
         let idxA = 0, idxB = 0;
         const partsA = [], partsB = [];
         let distance = 0;
+
+        const emitUnmatched = (tokens, reorderedFlags, startIdx, parts) => {
+            const hasReordered = tokens.some((_, k) => reorderedFlags[startIdx + k]);
+            if (!hasReordered) {
+                const s = tokens.join('');
+                if (s) { pushPart(parts, s, true); distance += s.length; }
+                return;
+            }
+            for (let k = 0; k < tokens.length; k++) {
+                const tok = tokens[k];
+                const isReordered = reorderedFlags[startIdx + k];
+                if (isReordered || !isWord(tok)) {
+                    pushPart(parts, tok, false);
+                } else {
+                    pushPart(parts, tok, true);
+                    distance += tok.length;
+                }
+            }
+        };
 
         while (idxA < n || idxB < m) {
             if (idxA < n && idxB < m && matchA[idxA] && matchB[idxB]) {
@@ -960,14 +997,15 @@ export function spellingFeedback(response, expected) {
                 idxA++; idxB++;
                 continue;
             }
+            const startA = idxA, startB = idxB;
             const unA = [], unB = [];
             while (idxA < n && !matchA[idxA]) unA.push(tokA[idxA++]);
             while (idxB < m && !matchB[idxB]) unB.push(tokB[idxB++]);
 
-            const wordsA = unA.filter(isWord);
-            const wordsB = unB.filter(isWord);
+            const wordsA = unA.filter((t, k) => isWord(t) && !reorderedA[startA + k]);
+            const wordsB = unB.filter((t, k) => isWord(t) && !reorderedB[startB + k]);
 
-            if (wordsA.length === 1 && wordsB.length === 1) {
+            if (wordsA.length === 1 && wordsB.length === 1 && !unA.some((_, k) => reorderedA[startA + k]) && !unB.some((_, k) => reorderedB[startB + k])) {
                 const wA = wordsA[0], wB = wordsB[0];
                 const cd = charDiff(wA, wB);
                 if (cd.distance <= Math.max(2, Math.floor(Math.max(wA.length, wB.length) * 0.45))) {
@@ -998,10 +1036,8 @@ export function spellingFeedback(response, expected) {
                 continue;
             }
 
-            const sA = unA.join('');
-            const sB = unB.join('');
-            if (sA) { pushPart(partsA, sA, true); distance += sA.length; }
-            if (sB) { pushPart(partsB, sB, true); distance += sB.length; }
+            emitUnmatched(unA, reorderedA, startA, partsA);
+            emitUnmatched(unB, reorderedB, startB, partsB);
         }
 
         return { response: partsA, expected: partsB, distance };
