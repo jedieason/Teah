@@ -22,6 +22,10 @@ export async function remove(path) { write(path, null); }
 export async function update(path, values) { for (const [key, value] of Object.entries(values)) write(`${path}/${key}`, value); }
 export async function runTransaction(path, callback) {
     if (window.__failWrites) throw new Error('Test write failure');
+    if (window.__simulateUncachedTransactions) {
+        const probe = callback(null);
+        if (probe === undefined) return { committed: false, snapshot: snapshot(null) };
+    }
     const value = callback(clone(read(path)));
     if (value !== undefined) write(path, value);
     return { committed: value !== undefined, snapshot: snapshot(read(path)) };

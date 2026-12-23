@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { flattenMistakes, filterMistakes, canonicalQuestion, applyAttempt, reconcileMistakeOnErrata, preparePractice, collectUnitMistakes, getArchivedBankKeys, isArchivedMistake } from '../src/features/mistakes/model.js';
+import { flattenMistakes, filterMistakes, canonicalQuestion, applyAttempt, reconcileMistakeOnErrata, preparePractice, collectUnitMistakes, getArchivedBankKeys, isArchivedMistake, lastReviewedAt } from '../src/features/mistakes/model.js';
 import { validateQuiz } from '../src/shared/content.js';
 
 test('legacy nested paths remain addressable without changing Firebase keys', () => {
@@ -231,4 +231,41 @@ test('collectUnitMistakes gathers active unit mistakes, excludes mastered and ot
     assert.deepEqual(items.map(m => m.questionId), ['q1', 'q3']);
     assert.equal(items[1].quizKey, '病理區段五單元｜肝臟');
     assert.equal(items[1].sourcePath, '病理區段五單元｜肝臟.json');
+});
+
+test('lastReviewedAt prefers latest mistake review or learning review over initial mistake timestamp', () => {
+    const initial = { questionId: 'q1', lastMistake: 100 };
+    assert.equal(lastReviewedAt(initial), 100);
+    assert.equal(lastReviewedAt({ ...initial, lastReviewed: 250 }), 250);
+    assert.equal(lastReviewedAt({ ...initial, lastReviewed: 100 }, { q1: { lastAt: 300 } }), 300);
+    assert.equal(lastReviewedAt({ ...initial, lastReviewed: 400 }, { q1: { lastAt: 300 } }), 400);
+    assert.equal(lastReviewedAt({}), null);
+});
+
+test('applyAttempt updates lastReviewed on correct review without clobbering lastMistake or writing undefined', () => {
+    const snapshot = { question: 'Q', answer: 'A' };
+    const first = applyAttempt(null, snapshot, { correct: false, now: 100, eventId: 'e1' });
+    assert.equal(first.lastMistake, 100);
+    assert.equal(first.lastReviewed, 100);
+
+    const reviewed = applyAttempt(first, snapshot, { correct: true, now: 500, eventId: 'e2' });
+    assert.equal(reviewed.lastMistake, 100);
+    assert.equal(reviewed.lastReviewed, 500);
+    assert.equal(reviewed.correctStreak, 1);
+
+    const legacyReviewed = applyAttempt({ question: 'Legacy', count: 1 }, snapshot, { correct: true, now: 600, eventId: 'e3' });
+    assert.equal(legacyReviewed.lastMistake, null);
+    assert.equal(legacyReviewed.lastReviewed, 600);
+    assert.equal(Object.values(legacyReviewed).includes(undefined), false);
+});
+
+test('oldest sort orders mistakes by lastReviewed after practice rather than original mistake time', () => {
+    const rows = flattenMistakes({
+        '臨醫｜肝臟': {
+            q1: { question: 'Q1', lastMistake: 100, lastReviewed: 500 },
+            q2: { question: 'Q2', lastMistake: 200 }
+        }
+    });
+    const ordered = filterMistakes(rows, { sort: 'oldest' });
+    assert.deepEqual(ordered.map(m => m.recordPath), ['q2', 'q1']);
 });

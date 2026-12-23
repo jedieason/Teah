@@ -17,7 +17,10 @@ const db = { API_KEY: 'test-only', [bank]: questions, [bank2]: [{ question: '選
     quizCatalog: { [bank]: { count: 2 }, [bank2]: { count: 1 }, ['_Archive_' + archivedBank]: { count: 1, storageKey: archivedBank } },
     mistakes: { 'test-user': { [bank]: { old: { ...questions[0], originalIndex: 0, count: 3, lastMistake: 1788681600000, lastSelection: 'A' }, fill: { ...questions[1], originalIndex: 1, count: 1, lastMistake: 1788595200000 } }, [bank2]: { multi: { question: '選出正確的敘述。', options: { A: '第一項', B: '第二項', C: '第三項' }, answer: ['A', 'B'], originalIndex: 0, count: 2, lastMistake: 1788508800000 } }, [archivedBank]: { arch: { question: '這是典藏題庫的題目', count: 5, lastMistake: 1788400000000 } } } },
     progress: { 'test-user': { quizzes: { [bank]: { selectedJson: bank, currentIndex: 0, lastUpdated: 100, allQuestions: questions.map((q, i) => ({ ...q, originalIndex: i, isAnswered: i === 0, isConfirmed: i === 0, isCorrect: i === 0, isFillBlank: !q.options, userSelection: i === 0 ? 'B' : null })) } } } } };
-await context.addInitScript(value => { window.__testDatabase = value; }, db);
+await context.addInitScript(value => {
+    window.__testDatabase = value;
+    window.__simulateUncachedTransactions = true;
+}, db);
 await context.route('**/src/services/firebase.js', route => route.fulfill({ contentType: 'text/javascript', body: fixture }));
 // Fail closed if another module accidentally requests a production backend.
 await context.route(/firebasedatabase|firebaseio|googleapis.com\/identity|gstatic.com\/firebasejs/, route => route.abort());
@@ -297,10 +300,17 @@ try {
     await page.waitForFunction(bank => window.__testDatabase.mistakes['test-user'][bank].old.count === 4, bank);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     assert.equal(await page.evaluate(bank => window.__testDatabase.mistakes['test-user'][bank].old.count, bank), 4);
-    // Repeated successful practice moves only this question to mastered.
+    // Repeated successful practice updates lastReviewed and moves only this question to mastered.
+    const todayLabel = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric' }).format(Date.now());
     for (let attempt = 0; attempt < 2; attempt++) {
         await page.locator('.quiz-title').click();
         await page.locator('#homeMistakes').click();
+        if (attempt === 1) {
+            await page.locator('#mistakeSortTrigger').click();
+            await page.getByRole('option', { name: '最久未回顧', exact: true }).click();
+            assert.match(await page.locator('.review-card').last().locator('.review-question').innerText(), /抽胸水/);
+            assert.match(await page.locator('.review-card').last().locator('.review-footer span').innerText(), new RegExp(`上次回顧 ${todayLabel} · 連續答對 1 次`));
+        }
         await page.locator('#mistakeSearch').fill('胸水');
         await page.locator('#mistakePracticeBtn').click();
         await page.locator('.option-button[data-option="B"]').click();
@@ -308,6 +318,7 @@ try {
         await page.waitForFunction(({ bank, count }) => window.__testDatabase.mistakes['test-user'][bank].old.correctStreak === count, { bank, count: attempt + 1 });
     }
     assert.equal(await page.evaluate(bank => window.__testDatabase.mistakes['test-user'][bank].old.status, bank), 'mastered');
+    assert.ok(await page.evaluate(bank => window.__testDatabase.mistakes['test-user'][bank].old.lastReviewed > 1788681600000, bank));
     await page.locator('.quiz-title').click();
     await page.evaluate(() => { window.__failReads = ['mistakes/']; });
     await page.locator('#homeMistakes').click();

@@ -81,6 +81,15 @@ export function isArchivedMistake(m, catalog = null) {
     return false;
 }
 
+export function lastReviewedAt(m, reviews = null) {
+    if (!m) return null;
+    const mistakeReviewed = Number(m.lastReviewed) || 0;
+    const reviewAt = m.questionId ? Number(reviews?.[m.questionId]?.lastAt) || 0 : 0;
+    const mistakeAt = Number(m.lastMistake) || 0;
+    const latest = Math.max(mistakeReviewed, reviewAt, mistakeAt);
+    return latest || null;
+}
+
 export function filterMistakes(items, { query = '', subject = '', subjects = null, quiz = '', status = 'active', sort = 'recent', catalog = null, excludeArchived = false } = {}) {
     const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
     const rawSubjects = subjects ?? subject;
@@ -94,7 +103,7 @@ export function filterMistakes(items, { query = '', subject = '', subjects = nul
             .join(' ').toLocaleLowerCase().includes(word)))
         .sort((a, b) => {
             const difference = sort === 'frequent' ? (b.count || 0) - (a.count || 0)
-                : sort === 'oldest' ? (a.lastReviewed || a.lastMistake || 0) - (b.lastReviewed || b.lastMistake || 0)
+                : sort === 'oldest' ? (lastReviewedAt(a) || 0) - (lastReviewedAt(b) || 0)
                 : (b.lastMistake || 0) - (a.lastMistake || 0);
             return difference || a.id.localeCompare(b.id, 'zh-Hant');
         });
@@ -127,7 +136,7 @@ export function applyAttempt(previous, snapshot, { correct, eventId, now }) {
         ...previous, ...snapshot, schemaVersion: 2,
         count: (Number(previous?.count) || 0) + (correct ? 0 : 1),
         firstMistake: previous?.firstMistake || previous?.lastMistake || now,
-        lastMistake: correct ? previous.lastMistake : now,
+        lastMistake: correct ? (previous.lastMistake ?? previous.firstMistake ?? null) : now,
         lastReviewed: now, lastResult: correct ? 'correct' : 'wrong', correctStreak: streak,
         status: correct && (streak >= 2 || previous?.status === 'mastered') ? 'mastered' : 'active',
         recentEvents: [...(previous?.recentEvents || []).slice(-19), eventId]

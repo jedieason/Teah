@@ -7,7 +7,7 @@ import { mountSidebar } from './shared/sidebar.js';
 import { mountFlashcard } from './features/flashcard/view.js';
 import { mountEditorial } from './features/learning/editorial.js';
 import { normalizeQuestion } from './features/learning/model.js';
-import { loadLearning, recordLearning, correctLearningAttempt, readBank } from './services/learning.js';
+import { learningState, loadLearning, recordLearning, correctLearningAttempt, readBank } from './services/learning.js';
 import { enqueue, flushOutbox, storage } from './services/outbox.js';
 import { mountLearningHub } from './features/learning/hub.js';
 import { mountReviewFlashcards } from './features/flashcard/review-flashcards.js';
@@ -3967,8 +3967,13 @@ function recordAttempt(isCorrect) {
     if (!auth.currentUser || !currentQuestion?.question || !selectedJson) return;
     const q = normalizeQuestion(structuredClone(currentQuestion), currentQuestion.sourcePath || selectedJson, currentQuestion.originalIndex);
     const sourcePath = q.sourcePath || selectedJson;
-    const quizKey = q.mistakeQuizKey || getQuizStorageName(sourcePath);
-    const existing = flattenMistakes(userMistakesCache).find(m => m.questionId === q.questionId || (m.quizKey === quizKey && m.question === q.question));
+    const fallbackQuizKey = q.mistakeQuizKey || getQuizStorageName(sourcePath);
+    const mistakes = flattenMistakes(userMistakesCache);
+    const existing = (q.mistakeQuizKey && q.mistakeRecordPath
+        ? mistakes.find(m => m.quizKey === q.mistakeQuizKey && m.recordPath === q.mistakeRecordPath)
+        : null)
+        || mistakes.find(m => m.questionId === q.questionId || (m.quizKey === fallbackQuizKey && m.question === q.question));
+    const quizKey = q.mistakeQuizKey || existing?.quizKey || getQuizStorageName(sourcePath);
     const recordPath = q.mistakeRecordPath || existing?.recordPath || q.questionId;
     const snapshot = { ...canonicalQuestion(q), questionId: q.questionId, revision: q.revision, taxonomy: q.taxonomy, sourcePath };
     const event = { eventId: `${sessionId}_${q.questionId}`, questionId: q.questionId, questionRevision: q.revision, sessionId,
@@ -3981,6 +3986,7 @@ function recordAttempt(isCorrect) {
 
 notebook = createNotebook({
     root: mistakeView, getCache: () => userMistakesCache,
+    getReviews: () => learningState?.reviews,
     getCatalog: () => catalogData,
     getSourceTitle,
     refresh: async () => {
@@ -4002,9 +4008,18 @@ notebook = createNotebook({
     },
     setStatus: async (m, status) => {
         const uid = auth.currentUser.uid;
-        const result = await runTransaction(ref(database, `mistakes/${uid}/${m.quizKey}/${m.recordPath}`), value => value ? {
-            ...value, status, correctStreak: status === 'active' ? 0 : value.correctStreak || 0, statusUpdated: Date.now()
-        } : undefined, { applyLocally: false });
+        const mistakeRef = ref(database, `mistakes/${uid}/${m.quizKey}/${m.recordPath}`);
+        const existingSnap = await get(mistakeRef);
+        const existingVal = existingSnap.exists() ? existingSnap.val() : null;
+        if (!existingVal) return;
+        let seeded = false;
+        const result = await runTransaction(mistakeRef, value => {
+            const current = value ?? (!seeded ? existingVal : null);
+            seeded = true;
+            return current ? {
+                ...current, status, correctStreak: status === 'active' ? 0 : current.correctStreak || 0, statusUpdated: Date.now()
+            } : undefined;
+        }, { applyLocally: false });
         if (result.committed && auth.currentUser?.uid === uid) cacheMistake(m.quizKey, m.recordPath, result.snapshot.val());
     },
     isStarred: m => {

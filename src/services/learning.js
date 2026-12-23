@@ -16,11 +16,22 @@ installOutbox(() => auth.currentUser?.uid, async item => {
             const review = Object.values(events).sort((a, b) => a.submittedAt - b.submittedAt || a.eventId.localeCompare(b.eventId)).reduce(schedule, undefined);
             return { ...review, events };
         }, { applyLocally: false });
-        await runTransaction(ref(database, `mistakes/${uid}/${p.quizKey}/${p.recordPath}`), previous => {
-            if (previous?.processedEvents?.[event.eventId]) return;
-            const next = applyAttempt(previous, p.snapshot, { correct: event.isCorrect, eventId: event.eventId, now: event.submittedAt });
-            return next ? { ...next, processedEvents: { ...previous?.processedEvents, [event.eventId]: true } } : undefined;
-        }, { applyLocally: false });
+        const mistakeRef = ref(database, `mistakes/${uid}/${p.quizKey}/${p.recordPath}`);
+        const existingSnap = await get(mistakeRef);
+        const existingVal = existingSnap.exists() ? existingSnap.val() : null;
+        if (existingVal || !event.isCorrect) {
+            let seeded = false;
+            await runTransaction(mistakeRef, previous => {
+                // RTDB invokes runTransaction with null on uncached paths; returning undefined aborts locally
+                // without querying the server. Seed once from the fetched snapshot so correct reviews reach
+                // the server and rebase against the latest remote state.
+                const base = previous ?? (!seeded ? existingVal : null);
+                seeded = true;
+                if (base?.processedEvents?.[event.eventId]) return;
+                const next = applyAttempt(base, p.snapshot, { correct: event.isCorrect, eventId: event.eventId, now: event.submittedAt });
+                return next ? { ...next, processedEvents: { ...base?.processedEvents, [event.eventId]: true } } : undefined;
+            }, { applyLocally: false });
+        }
     } else if (item.kind === 'progress') {
         await runTransaction(ref(database, `progress/${uid}/quizzes/${p.quizKey}`), old => old?.lastUpdated > p.progress.lastUpdated ? undefined : p.progress, { applyLocally: false });
         await runTransaction(ref(database, `progress/${uid}/lastActive`), old => old?.lastUpdated > p.progress.lastUpdated ? undefined : { quizName: p.quizKey, selectedJson: p.progress.selectedJson, lastUpdated: p.progress.lastUpdated }, { applyLocally: false });

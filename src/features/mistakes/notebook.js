@@ -1,5 +1,5 @@
 import { createSelectMenu } from '../../shared/select-menu.js';
-import { flattenMistakes, filterMistakes, getArchivedBankKeys, isArchivedMistake, quizLabel } from './model.js';
+import { flattenMistakes, filterMistakes, getArchivedBankKeys, isArchivedMistake, lastReviewedAt, quizLabel } from './model.js';
 import { markdown, sortOptionKeys, isAnswerMatch } from '../../shared/content.js';
 import { appendQuestionImage } from '../../shared/question-image.js';
 
@@ -11,7 +11,7 @@ const el = (tag, className, text) => {
 };
 const date = value => value ? new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric' }).format(value) : '日期未記錄';
 
-export function createNotebook({ root, getCache, refresh, setStatus, practice, makeCards, renderMath, alert, isStarred, toggleStar, getCatalog, getSourceTitle }) {
+export function createNotebook({ root, getCache, getReviews, refresh, setStatus, practice, makeCards, renderMath, alert, isStarred, toggleStar, getCatalog, getSourceTitle }) {
     let filters = { query: '', subject: [], quiz: '', status: 'active', sort: 'recent' };
     let selected = new Set();
     let limit = 30;
@@ -85,8 +85,13 @@ export function createNotebook({ root, getCache, refresh, setStatus, practice, m
     function getActiveMistakes() {
         const catalog = typeof getCatalog === 'function' ? getCatalog() : getCatalog;
         const archived = getArchivedBankKeys(catalog);
+        const reviews = typeof getReviews === 'function' ? getReviews() : null;
         return flattenMistakes(getCache()).filter(m => !isArchivedMistake(m, archived))
-            .map(m => getSourceTitle ? { ...m, ...quizLabel(getSourceTitle(m.quizKey, m.sourcePath)) } : m);
+            .map(m => {
+                const reviewed = lastReviewedAt(m, reviews);
+                const enriched = reviewed && reviewed !== m.lastReviewed ? { ...m, lastReviewed: reviewed } : m;
+                return getSourceTitle ? { ...enriched, ...quizLabel(getSourceTitle(m.quizKey, m.sourcePath)) } : enriched;
+            });
     }
 
     function options(node, entries, label, value) {
@@ -206,7 +211,7 @@ export function createNotebook({ root, getCache, refresh, setStatus, practice, m
         details.addEventListener('toggle', () => { if (details.open) renderMath(body); });
         card.append(details);
         const footer = el('div', 'review-footer');
-        footer.append(el('span', '', `最近答錯 ${date(m.lastMistake)}${m.correctStreak ? ` · 連續答對 ${m.correctStreak} 次` : ''}`));
+        footer.append(el('span', '', `上次回顧 ${date(lastReviewedAt(m))}${m.correctStreak ? ` · 連續答對 ${m.correctStreak} 次` : ''}`));
         const status = el('button', 'secondary-button', m.status === 'mastered' ? '移回待複習' : '標為已熟悉');
         status.onclick = async () => {
             status.disabled = true;
