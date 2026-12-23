@@ -3948,7 +3948,7 @@ let notebook;
 
 function closeMistakeView() { notebook.close(); }
 function openMistakeView(quizName = null) {
-    if (!auth.currentUser) { showCustomAlert('登入後即可使用錯題本。'); return; }
+    if (!auth.currentUser) { showCustomAlert('登入後即可使用複習。'); return; }
     notebook.open(quizName);
 }
 function cacheMistake(quizKey, path, value) {
@@ -3988,16 +3988,24 @@ function recordAttempt(isCorrect) {
 
 notebook = createNotebook({
     root: mistakeView, getCache: () => userMistakesCache,
+    getProgress: () => userProgressCache,
     getReviews: () => learningState?.reviews,
+    loadBank: async key => {
+        const resolved = catalogPaths.find(p => p === key || getQuizStorageName(p) === getQuizStorageName(key)) || key;
+        return readBank(resolved);
+    },
+    normalizeStorageKey: getQuizStorageName,
     getCatalog: () => catalogData,
     getSourceTitle,
     refresh: async () => {
         const uid = auth.currentUser?.uid;
         await flushOutbox();
-        const [mistakesSnap, starredSnap, catalog] = await Promise.all([
+        const [mistakesSnap, progressSnap, starredSnap, catalog] = await Promise.all([
             get(ref(database, `mistakes/${uid}`)),
+            get(ref(database, `progress/${uid}/quizzes`)).catch(() => null),
             get(ref(database, `progress/${uid}/starred`)),
-            readCatalog().catch(() => catalogData)
+            readCatalog().catch(() => catalogData),
+            loadLearning().catch(() => {})
         ]);
         if (catalog && typeof catalog === 'object') {
             catalogData = catalog;
@@ -4005,6 +4013,7 @@ notebook = createNotebook({
         }
         if (auth.currentUser?.uid === uid) {
             userMistakesCache = mistakesSnap.val() || {};
+            if (progressSnap) userProgressCache = progressSnap.exists() ? progressSnap.val() : {};
             userStarredCache = Array.isArray(starredSnap.val()) ? starredSnap.val() : [];
         }
     },

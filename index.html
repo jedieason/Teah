@@ -57,7 +57,7 @@
       <div id="sidebarResizer" class="sidebar-resizer" aria-hidden="true" title="拖曳調整側欄寬度"></div>
       <nav class="library-shortcuts" aria-label="主要導覽">
         <button id="homeLibrary" class="quiet-button">題庫</button>
-        <button id="homeMistakes" class="quiet-button">錯題本</button>
+        <button id="homeMistakes" class="quiet-button">複習</button>
         <button id="homeStarred" class="quiet-button">已收藏</button>
         <button id="homeLearning" class="quiet-button">學習總覽</button>
         <button id="homeArchive" class="quiet-button" style="display: none;" hidden>典藏庫</button>
@@ -363,28 +363,29 @@
     </div>
   </div>
 
-  <!-- Mistake notebook: all controls stay outside the answering interface. -->
+  <!-- Review notebook: defaults to active mistakes and also supports browsing all answered questions. -->
   <section id="mistakeView" class="full-screen-view" role="dialog" aria-modal="true" aria-labelledby="mistakeViewTitle">
     <div id="mistakeScrollContainer" class="notebook-scroll">
       <div class="notebook-top">
         <header class="notebook-header">
-          <div class="notebook-heading"><h2 id="mistakeViewTitle">錯題本</h2><span>複習紀錄</span></div>
-          <button id="closeMistakeViewBtn" class="quiet-button" aria-label="關閉錯題本">關閉</button>
+          <div class="notebook-heading"><h2 id="mistakeViewTitle">複習</h2><span>作答紀錄</span></div>
+          <button id="closeMistakeViewBtn" class="quiet-button" aria-label="關閉複習">關閉</button>
         </header>
         <div class="notebook-controls">
           <div class="notebook-toolbar">
-            <div class="notebook-tabs" role="group" aria-label="複習狀態">
+            <div class="notebook-tabs" role="group" aria-label="複習範圍">
               <button data-mistake-status="active" aria-pressed="true">待複習</button>
               <button data-mistake-status="mastered" aria-pressed="false">已熟悉</button>
-              <button data-mistake-status="all" aria-pressed="false">全部</button>
+              <button data-mistake-status="all" aria-pressed="false">全部錯題</button>
+              <button data-mistake-status="answered" aria-pressed="false">曾作答</button>
             </div>
-            <input id="mistakeSearch" type="search" placeholder="搜尋題目、出處或關鍵字" aria-label="搜尋錯題">
+            <input id="mistakeSearch" type="search" placeholder="搜尋題目、出處或關鍵字" aria-label="搜尋題目">
           </div>
           <div class="notebook-filters">
             <select id="mistakeSubject" multiple aria-label="篩選科目"><option value="">全部科目</option></select>
             <select id="mistakeQuiz" aria-label="篩選題庫"><option value="">全部題庫</option></select>
             <select id="mistakeShowAnswer" aria-label="答案顯示"><option value="hide">隱藏答案</option><option value="show">自動顯示答案</option></select>
-            <select id="mistakeSort" aria-label="排序錯題"><option value="oldest" selected>最久未回顧</option><option value="recent">最近答錯</option><option value="frequent">錯誤最多</option></select>
+            <select id="mistakeSort" aria-label="排序題目"><option value="oldest" selected>最久未回顧</option><option value="recent">最近答錯</option><option value="frequent">錯誤最多</option></select>
           </div>
           <p id="mistakeSummary" class="notebook-summary" role="status"></p>
         </div>

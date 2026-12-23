@@ -1,5 +1,6 @@
 import { getArchivedBankKeys, isArchivedSource as isArchivedMistake } from '../../shared/banks.js';
 import { isQuestionImage, normalizeQuestionOptions } from '../../shared/content.js';
+import { normalizeQuestion } from '../learning/model.js';
 
 // Pure helpers shared by the notebook, practice sessions and persistence.
 export function quizLabel(key = '') {
@@ -43,13 +44,16 @@ export function filterMistakes(items, { query = '', subject = '', subjects = nul
     const archived = excludeArchived ? (catalog instanceof Set ? catalog : getArchivedBankKeys(catalog)) : null;
     return items.filter(m => (!archived || !isArchivedMistake(m, archived))
         && (!subjectSet || subjectSet.has(m.subject)) && (!quiz || m.quizKey === quiz)
-        && (status === 'all' || (status === 'mastered' ? m.status === 'mastered' : m.status !== 'mastered'))
+        && (status === 'answered'
+            || (status === 'all' ? m.isMistake !== false
+                : status === 'mastered' ? (m.isMistake !== false && m.status === 'mastered')
+                : (m.isMistake !== false && m.status !== 'mastered')))
         && words.every(word => [m.question, m.title, m.subject, m.origin, ...Object.values(m.options || {})]
             .join(' ').toLocaleLowerCase().includes(word)))
         .sort((a, b) => {
-            const difference = sort === 'frequent' ? (b.count || 0) - (a.count || 0)
+            const difference = sort === 'frequent' ? ((b.count || 0) - (a.count || 0)) || ((b.attempts || 0) - (a.attempts || 0))
                 : sort === 'oldest' ? (lastReviewedAt(a) || 0) - (lastReviewedAt(b) || 0)
-                : (b.lastMistake || 0) - (a.lastMistake || 0);
+                : (b.lastMistake || b.lastReviewed || 0) - (a.lastMistake || a.lastReviewed || 0);
             return difference || a.id.localeCompare(b.id, 'zh-Hant');
         });
 }
@@ -167,4 +171,149 @@ export function collectUnitMistakes({ key = '', storageKey = '', mistakesCache =
     }
 
     return result;
+}
+
+function latestReviewEvent(review) {
+    if (!review?.events || typeof review.events !== 'object') return null;
+    let latest = null;
+    for (const event of Object.values(review.events)) {
+        if (!event || typeof event !== 'object') continue;
+        if (!latest || (Number(event.submittedAt) || 0) > (Number(latest.submittedAt) || 0)) latest = event;
+    }
+    return latest;
+}
+
+export function collectAnsweredQuestions({
+    mistakes = [],
+    progressCache = {},
+    reviews = {},
+    bankQuestions = {},
+    normalizeStorageKey = v => String(v || '').replace(/\.json$/, ''),
+    resolveSourceTitle = null,
+    catalog = null,
+    excludeArchived = true
+} = {}) {
+    const archived = excludeArchived ? (catalog instanceof Set ? catalog : getArchivedBankKeys(catalog)) : null;
+    const items = [];
+    const byQuestionId = new Map();
+    const byKeyAndText = new Map();
+    const missingSources = new Set();
+    let unhydratedCount = 0;
+
+    const register = item => {
+        items.push(item);
+        if (item.questionId) byQuestionId.set(item.questionId, item);
+        const normKey = normalizeStorageKey(item.quizKey || item.sourcePath || '');
+        if (normKey && item.question) byKeyAndText.set(`${normKey}\0${item.question}`, item);
+        const normSource = normalizeStorageKey(item.sourcePath || '');
+        if (normSource && normSource !== normKey && item.question) byKeyAndText.set(`${normSource}\0${item.question}`, item);
+    };
+
+    for (const m of mistakes) {
+        if (!m || typeof m.question !== 'string') continue;
+        if (archived && isArchivedMistake(m, archived)) continue;
+        const review = m.questionId ? reviews?.[m.questionId] : null;
+        const reviewed = lastReviewedAt(m, reviews);
+        const attempts = Math.max(Number(review?.attempts) || 0, Number(m.count) || 1);
+        const titleSource = resolveSourceTitle ? resolveSourceTitle(m.quizKey, m.sourcePath) : null;
+        register({
+            ...m,
+            isMistake: true,
+            lastReviewed: reviewed || m.lastReviewed,
+            attempts,
+            ...(titleSource ? quizLabel(titleSource) : {})
+        });
+    }
+
+    const progressEntries = Object.entries(progressCache || {})
+        .filter(([, p]) => p && typeof p === 'object' && Array.isArray(p.allQuestions))
+        .sort(([, a], [, b]) => (Number(b.lastUpdated) || 0) - (Number(a.lastUpdated) || 0));
+
+    for (const [progressKey, p] of progressEntries) {
+        const updatedAt = Number(p.lastUpdated) || 0;
+        for (let idx = 0; idx < p.allQuestions.length; idx++) {
+            const q = p.allQuestions[idx];
+            if (!q || !q.isAnswered || typeof q.question !== 'string' || !q.question.trim()) continue;
+            const rawSource = q.sourcePath || p.selectedJson || (progressKey.startsWith('session_') ? '' : progressKey);
+            if (!rawSource) continue;
+            const quizKey = q.mistakeQuizKey || normalizeStorageKey(rawSource);
+            if (archived && isArchivedMistake({ quizKey, sourcePath: rawSource, origin: q.origin }, archived)) continue;
+            const snap = canonicalQuestion(q);
+            const normIdx = snap.originalIndex >= 0 ? snap.originalIndex : idx;
+            const qId = snap.questionId || normalizeQuestion(snap, rawSource, normIdx).questionId;
+            const textKey = `${normalizeStorageKey(quizKey)}\0${snap.question}`;
+            const existing = (qId && byQuestionId.get(qId)) || byKeyAndText.get(textKey);
+            if (existing) {
+                if (!existing.isMistake && updatedAt > (Number(existing.lastReviewed) || 0)) {
+                    existing.lastReviewed = updatedAt;
+                    if (snap.lastSelection != null) existing.lastSelection = snap.lastSelection;
+                }
+                continue;
+            }
+            const review = qId ? reviews?.[qId] : null;
+            const latestEvent = latestReviewEvent(review);
+            const lastReviewed = Math.max(Number(review?.lastAt) || 0, updatedAt) || null;
+            const lastResult = review ? (review.lastCorrect ? 'correct' : 'wrong') : (q.isCorrect ? 'correct' : 'wrong');
+            const titleSource = resolveSourceTitle ? resolveSourceTitle(quizKey, rawSource) : rawSource;
+            register({
+                ...snap,
+                questionId: qId,
+                sourcePath: rawSource,
+                quizKey,
+                recordPath: null,
+                id: `answered/${quizKey}/${qId}`,
+                ...quizLabel(titleSource),
+                isMistake: false,
+                status: 'answered',
+                count: 0,
+                attempts: Math.max(Number(review?.attempts) || 0, 1),
+                lastMistake: null,
+                lastReviewed,
+                lastResult,
+                correctStreak: Number(review?.streak) || (q.isCorrect ? 1 : 0),
+                lastSelection: snap.lastSelection ?? latestEvent?.selectedAnswer ?? null
+            });
+        }
+    }
+
+    for (const [qId, review] of Object.entries(reviews || {})) {
+        if (!review || typeof review !== 'object' || byQuestionId.has(qId)) continue;
+        const rawSource = review.sourcePath || '';
+        if (!rawSource) continue;
+        const quizKey = normalizeStorageKey(rawSource);
+        if (archived && isArchivedMistake({ quizKey, sourcePath: rawSource }, archived)) continue;
+        const bankRows = bankQuestions[rawSource] || bankQuestions[quizKey] || null;
+        if (!Array.isArray(bankRows)) {
+            missingSources.add(rawSource);
+            unhydratedCount++;
+            continue;
+        }
+        const idx = bankRows.findIndex((row, i) => row && (row.questionId === qId || normalizeQuestion({ ...row, questionId: null }, rawSource, i).questionId === qId));
+        if (idx < 0) continue;
+        const snap = canonicalQuestion({ ...bankRows[idx], originalIndex: idx });
+        const textKey = `${normalizeStorageKey(quizKey)}\0${snap.question}`;
+        if (byKeyAndText.has(textKey)) continue;
+        const latestEvent = latestReviewEvent(review);
+        const titleSource = resolveSourceTitle ? resolveSourceTitle(quizKey, rawSource) : rawSource;
+        register({
+            ...snap,
+            questionId: qId,
+            sourcePath: rawSource,
+            quizKey,
+            recordPath: null,
+            id: `answered/${quizKey}/${qId}`,
+            ...quizLabel(titleSource),
+            isMistake: false,
+            status: 'answered',
+            count: 0,
+            attempts: Math.max(Number(review.attempts) || 0, 1),
+            lastMistake: null,
+            lastReviewed: Number(review.lastAt) || null,
+            lastResult: review.lastCorrect ? 'correct' : 'wrong',
+            correctStreak: Number(review.streak) || 0,
+            lastSelection: latestEvent?.selectedAnswer ?? null
+        });
+    }
+
+    return { items, missingSources: [...missingSources], unhydratedCount };
 }

@@ -11,12 +11,18 @@ const questions = [
     { question: 'In real-time PCR, samples A and B have Ct values of 25 and 30. What is the ratio A:B?', answer: ['32:1'], explanation: '每次 PCR 循環，DNA 量加倍，差距為 $2^5 = 32$ 倍。', origin: 'B10 區段考 第 2 題' }
 ];
 const bank = '檢驗醫學區段一｜B10 考古'; const bank2 = '藥理區段一｜B09 考古';
+const bank3 = '生理區段一｜B11 考古';
 const archivedBank = '生理學實驗｜B09';
 const db = { API_KEY: 'test-only', [bank]: questions, [bank2]: [{ question: '選出正確的敘述。', options: { A: '第一項', B: '第二項', C: '第三項' }, answer: ['A', 'B'] }],
+    [bank3]: [
+        { questionId: 'phys_1', question: '心室去極化對應心電圖哪一波？', options: { A: 'P 波', B: 'QRS 波' }, answer: 'B', explanation: 'QRS complex 代表心室去極化。' },
+        { questionId: 'phys_2', question: '心房去極化對應心電圖哪一波？', options: { A: 'P 波', B: 'T 波' }, answer: 'A', explanation: 'P wave 代表心房去極化。' }
+    ],
     ['_Archive_' + archivedBank]: [{ question: '這是典藏題庫的題目', answer: 'A' }],
-    quizCatalog: { [bank]: { count: 2 }, [bank2]: { count: 1 }, ['_Archive_' + archivedBank]: { count: 1, storageKey: archivedBank } },
+    quizCatalog: { [bank]: { count: 2 }, [bank2]: { count: 1 }, [bank3]: { count: 2 }, ['_Archive_' + archivedBank]: { count: 1, storageKey: archivedBank } },
     mistakes: { 'test-user': { [bank]: { old: { ...questions[0], originalIndex: 0, count: 3, lastMistake: 1788681600000, lastSelection: 'A' }, fill: { ...questions[1], originalIndex: 1, count: 1, lastMistake: 1788595200000 } }, [bank2]: { multi: { question: '選出正確的敘述。', options: { A: '第一項', B: '第二項', C: '第三項' }, answer: ['A', 'B'], originalIndex: 0, count: 2, lastMistake: 1788508800000 } }, [archivedBank]: { arch: { question: '這是典藏題庫的題目', count: 5, lastMistake: 1788400000000 } } } },
-    progress: { 'test-user': { quizzes: { [bank]: { selectedJson: bank, currentIndex: 0, lastUpdated: 100, allQuestions: questions.map((q, i) => ({ ...q, originalIndex: i, isAnswered: i === 0, isConfirmed: i === 0, isCorrect: i === 0, isFillBlank: !q.options, userSelection: i === 0 ? 'B' : null })) } } } } };
+    learning: { 'test-user': { reviews: { phys_2: { lastAt: 1788768000000, lastCorrect: true, attempts: 1, streak: 1, sourcePath: bank3, events: { ev_p2: { eventId: 'ev_p2', questionId: 'phys_2', isCorrect: true, selectedAnswer: 'A', submittedAt: 1788768000000, sourcePath: bank3 } } } } } },
+    progress: { 'test-user': { quizzes: { [bank]: { selectedJson: bank, currentIndex: 0, lastUpdated: 100, allQuestions: questions.map((q, i) => ({ ...q, originalIndex: i, isAnswered: i === 0, isConfirmed: i === 0, isCorrect: i === 0, isFillBlank: !q.options, userSelection: i === 0 ? 'B' : null })) }, [bank3]: { selectedJson: bank3, currentIndex: 1, lastUpdated: 1788700000000, allQuestions: [{ questionId: 'phys_1', question: '心室去極化對應心電圖哪一波？', options: { A: 'P 波', B: 'QRS 波' }, answer: 'B', explanation: 'QRS complex 代表心室去極化。', originalIndex: 0, isAnswered: true, isConfirmed: true, isCorrect: true, isFillBlank: false, userSelection: 'B' }] } } } } };
 await context.addInitScript(value => {
     window.__testDatabase = value;
     window.__simulateUncachedTransactions = true;
@@ -83,7 +89,8 @@ await mkdir('artifacts/qa', { recursive: true });
 try {
     await page.goto('http://127.0.0.1:4173', { waitUntil: 'networkidle' });
     await page.locator('.unit-card').first().waitFor();
-    assert.equal(await page.locator('.unit-card').count(), 2);
+    assert.equal(await page.locator('.unit-card').count(), 3);
+    assert.equal((await page.locator('#homeMistakes').innerText()).trim(), '複習');
     await page.screenshot({ path: 'artifacts/qa/home-desktop.png', fullPage: true });
     await page.locator('#controlsMenuBtn').click();
     await page.locator('#menuAddQuiz').click();
@@ -96,6 +103,15 @@ try {
     await page.locator('#uploadModal .dialog-close').click();
     await page.locator('#homeMistakes').click();
     await page.locator('.review-card').first().waitFor();
+    assert.equal((await page.locator('#mistakeViewTitle').innerText()).trim(), '複習');
+    assert.equal(await page.locator('.review-card').count(), 3);
+    // Switching to "曾作答" shows both mistakes and previously answered correct questions (from progress and hydrated learning.reviews).
+    await page.locator('[data-mistake-status="answered"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('#mistakeListContent .review-card').length === 5);
+    assert.equal(await page.locator('.review-card', { hasText: '心室去極化' }).locator('.review-count.is-correct').innerText(), '已答對');
+    assert.equal(await page.locator('.review-card', { hasText: '心房去極化' }).locator('.review-count.is-correct').innerText(), '已答對');
+    assert.equal(await page.locator('.review-card', { hasText: '心室去極化' }).locator('.review-footer button').count(), 0);
+    await page.locator('[data-mistake-status="active"]').click();
     assert.equal(await page.locator('.review-card').count(), 3);
     assert.equal((await page.locator('#closeMistakeViewBtn').innerText()).trim(), '關閉');
     assert.equal(await page.locator('#mistakeSubject').isVisible(), false);

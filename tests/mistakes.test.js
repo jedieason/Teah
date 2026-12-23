@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { flattenMistakes, filterMistakes, canonicalQuestion, applyAttempt, reconcileMistakeOnErrata, preparePractice, collectUnitMistakes, getArchivedBankKeys, isArchivedMistake, lastReviewedAt } from '../src/features/mistakes/model.js';
+import { flattenMistakes, filterMistakes, canonicalQuestion, applyAttempt, reconcileMistakeOnErrata, preparePractice, collectUnitMistakes, collectAnsweredQuestions, getArchivedBankKeys, isArchivedMistake, lastReviewedAt } from '../src/features/mistakes/model.js';
 import { validateQuiz } from '../src/shared/content.js';
 
 test('legacy nested paths remain addressable without changing Firebase keys', () => {
@@ -269,4 +269,66 @@ test('oldest sort is the default and orders mistakes by lastReviewed after pract
     assert.deepEqual(filterMistakes(rows).map(m => m.recordPath), ['q2', 'q1']);
     const ordered = filterMistakes(rows, { sort: 'oldest' });
     assert.deepEqual(ordered.map(m => m.recordPath), ['q2', 'q1']);
+});
+
+test('collectAnsweredQuestions combines mistakes, progress answers, and hydrated review records without duplicates', () => {
+    const mistakes = flattenMistakes({
+        '臨醫｜肝臟': {
+            q1: { questionId: 'q1', question: 'Liver Q1', options: { A: '1', B: '2' }, answer: 'A', count: 2, status: 'active', lastMistake: 100, lastReviewed: 200 }
+        }
+    });
+    const progressCache = {
+        '臨醫｜肝臟': {
+            selectedJson: '臨醫｜肝臟',
+            lastUpdated: 300,
+            allQuestions: [
+                { questionId: 'q1', question: 'Liver Q1', options: { A: '1', B: '2' }, answer: 'A', originalIndex: 0, isAnswered: true, isCorrect: true, userSelection: 'A' },
+                { questionId: 'q2', question: 'Liver Q2 (correct only)', options: { A: '1', B: '2' }, answer: 'B', originalIndex: 1, isAnswered: true, isCorrect: true, userSelection: 'B' },
+                { questionId: 'q3', question: 'Liver Q3 (unanswered)', options: { A: '1', B: '2' }, answer: 'A', originalIndex: 2, isAnswered: false, isCorrect: null }
+            ]
+        },
+        '_Archive_舊科｜舊卷': {
+            selectedJson: '_Archive_舊科｜舊卷',
+            lastUpdated: 400,
+            allQuestions: [
+                { questionId: 'arch1', question: 'Archived Q', options: { A: '1', B: '2' }, answer: 'A', originalIndex: 0, isAnswered: true, isCorrect: true }
+            ]
+        }
+    };
+    const reviews = {
+        q1: { lastAt: 250, lastCorrect: true, attempts: 3, streak: 1, sourcePath: '臨醫｜肝臟' },
+        q2: { lastAt: 350, lastCorrect: true, attempts: 2, streak: 2, sourcePath: '臨醫｜肝臟' },
+        q4: { lastAt: 450, lastCorrect: true, attempts: 1, streak: 1, sourcePath: '藥理｜抗生素', events: { e4: { submittedAt: 450, selectedAnswer: 'B' } } }
+    };
+
+    const beforeHydration = collectAnsweredQuestions({ mistakes, progressCache, reviews });
+    assert.deepEqual(beforeHydration.items.map(m => m.questionId), ['q1', 'q2']);
+    assert.deepEqual(beforeHydration.missingSources, ['藥理｜抗生素']);
+    assert.equal(beforeHydration.unhydratedCount, 1);
+    assert.equal(beforeHydration.items[0].isMistake, true);
+    assert.equal(beforeHydration.items[0].lastReviewed, 250);
+    assert.equal(beforeHydration.items[1].isMistake, false);
+    assert.equal(beforeHydration.items[1].lastReviewed, 350);
+    assert.equal(beforeHydration.items[1].attempts, 2);
+
+    const afterHydration = collectAnsweredQuestions({
+        mistakes,
+        progressCache,
+        reviews,
+        bankQuestions: {
+            '藥理｜抗生素': [
+                { questionId: 'q4', question: 'Antibiotic Q4', options: { A: '1', B: '2' }, answer: 'B', explanation: 'Beta-lactam' }
+            ]
+        }
+    });
+    assert.deepEqual(afterHydration.items.map(m => m.questionId), ['q1', 'q2', 'q4']);
+    assert.deepEqual(afterHydration.missingSources, []);
+    assert.equal(afterHydration.unhydratedCount, 0);
+    assert.equal(afterHydration.items[2].lastSelection, 'B');
+    assert.equal(afterHydration.items[2].lastReviewed, 450);
+
+    // Mistake tabs exclude non-mistake answered items; answered tab includes everything.
+    assert.deepEqual(filterMistakes(afterHydration.items, { status: 'active' }).map(m => m.questionId), ['q1']);
+    assert.deepEqual(filterMistakes(afterHydration.items, { status: 'all' }).map(m => m.questionId), ['q1']);
+    assert.deepEqual(filterMistakes(afterHydration.items, { status: 'answered', sort: 'oldest' }).map(m => m.questionId), ['q1', 'q2', 'q4']);
 });

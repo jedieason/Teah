@@ -8,6 +8,7 @@ export function mountSidebar() {
     const icons = {
         '題庫': '<path d="m3 10 9-7 9 7v11H3ZM9 21v-8h6v8"/>',
         '典藏庫': '<rect x="3" y="3" width="18" height="5" rx="1"/><path d="M5 8v13h14V8M10 12h4"/>',
+        '複習': '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
         '錯題本': '<path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3M8 3v5H3M12 5h9M12 9h6M8 14l5 5m0-5-5 5"/>',
         '已收藏': '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z"/>',
         '學習總覽': '<path d="M4 3v17h17M8 16v-4m5 4V8m5 8V5"/>',
