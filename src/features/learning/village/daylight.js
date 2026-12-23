@@ -39,7 +39,7 @@ export function daylight(now, location = referenceLocation()) {
     const north = cos(latitude) * sin(declination) - sin(latitude) * cos(declination) * cos(hour);
     const west = cos(declination) * sin(hour);
     // Orient the outpost so sunset is over the mesas to the right of the market.
-    const azimuth = atan2(north, west) + 0.39;
+    const azimuth = atan2(north, west) + 0.69;
     const night = 1 - smooth(-9, 1.7, elevation);
     const day = smooth(0.2, 21, elevation);
     const phase = elevation <= -6 ? '夜晚' : elevation < 5 ? (sin(hour) < 0 ? '黎明' : '黃昏') : '白天';

@@ -114,11 +114,36 @@ try {
     await village.getByRole('button', { name: '關閉', exact: true }).click();
     assert.equal(await resource('food'), '32');
     if (supports3D) {
-        assert.equal(await village.locator('canvas[data-ready]').count(), 1);
+        const canvas = village.locator('canvas[data-ready]');
+        assert.equal(await canvas.count(), 1);
+        const enter = village.getByRole('button', { name: '進入村莊' });
+        const first = village.getByRole('button', { name: '切換第一人稱' });
+        const third = village.getByRole('button', { name: '切換第三人稱' });
+        await enter.click();
+        assert.equal(await canvas.evaluate(el => el === document.activeElement), true);
+        assert.equal(await first.isVisible(), true);
+        assert.equal(await village.getByRole('button', { name: '移動搖桿' }).isVisible(), true);
+        await page.keyboard.down('w');
+        await page.keyboard.press('Space');
+        await page.keyboard.press('v');
+        await page.keyboard.up('w');
+        assert.equal(await third.isVisible(), true);
+        await third.click();
+        assert.equal(await first.isVisible(), true);
+        await village.getByRole('button', { name: '回到廣場' }).click();
+        await first.click();
+        await page.keyboard.press('Escape');
+        assert.equal(await enter.isVisible(), true);
+        await enter.click();
+        assert.equal(await first.isVisible(), true);
+        await village.getByRole('button', { name: '領地俯瞰' }).click();
+        assert.equal(await resource('food'), '32');
+        assert.equal(await resource('people'), '6');
         await village.getByRole('button', { name: '拉近' }).click();
         await village.getByRole('button', { name: '重設視角' }).click();
     } else {
         assert.equal(await village.locator('.flat-map').count(), 1);
+        assert.equal(await village.getByRole('button', { name: '進入村莊' }).count(), 0);
     }
     await village.locator('select').selectOption('7');
     assert.equal(await village.locator('.bar').count(), 7);

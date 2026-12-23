@@ -24,7 +24,7 @@ export function district(scene, r, stage, shapes, materials, lights) {
     const walls = (group.userData.walls = []);
     function obstacle(x, z, radius) {
         const here = point(x, 0, z);
-        if (here.length() < 9) walls.push({ x: here.x, z: here.z, radius: here.distanceTo(point(x + radius, 0, z)) });
+        if (here.length() < 19) walls.push({ x: here.x, z: here.z, radius: here.distanceTo(point(x + radius, 0, z)) });
     }
     function shell(radius, h, tint = cream, shape = 'wall') {
         obstacle(0, 0, radius);
@@ -154,6 +154,7 @@ export function district(scene, r, stage, shapes, materials, lights) {
         tube(x, 0.812 * size, z, 0.085 * size, 0.172 * size, dark);
     }
     function mast(x, z, size, y = 0) {
+        if (y === 0) obstacle(x, z, 0.225 * size);
         const part = (radius, height, offset, tint) => tube(x, y + size * offset, z, radius * size, height * size, tint);
         part(0.22, 0.95, 0.47, clay);
         part(0.18, 0.62, 1.18, steel);
@@ -360,6 +361,9 @@ export function district(scene, r, stage, shapes, materials, lights) {
     }
     function hangar() {
         set(-8.37, -6.89, 0.34, 1.144, 0.21);
+        for (const side of [-1, 1]) for (let i = -2; i <= 2; i++) obstacle(side * 2.123, i * 0.768, 0.45);
+        for (let j = -3; j <= 3; j++) obstacle(0.675 * j, -1.45, 0.39);
+        obstacle(0, 1.31, 1.15);
         box(0, -0.199, 0, 5.24, 0.4, 4.97, ochre);
         shade(0, 0, 6.1, 4.92);
         put('vault', 0, 0, 0, 2.31, 1.967, 3.17, cream, 0, 0, 0, 'sand');

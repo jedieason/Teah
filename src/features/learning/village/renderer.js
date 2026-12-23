@@ -1,4 +1,5 @@
 import { WebGLRenderer } from '../../../vendor/three/three.module.min.js';
+import { bindWalking } from './controls.js';
 import { createScene } from './scene.js';
 
 // Keep the GPU and the render loop scoped to a single visit to the overview.
@@ -27,7 +28,7 @@ export function renderVillage(canvas, state, context, onFailure) {
     function frame(now) {
         id = 0;
         if (disposed || !visible || document.hidden) return;
-        if (!dirty && now - last < 30) {
+        if (!dirty && now - last < (state.walking ? 15 : 30)) {
             schedule();
             return;
         }
@@ -36,16 +37,22 @@ export function renderVillage(canvas, state, context, onFailure) {
         if (state.motion) time += dt;
         try {
             const flash = state.motion ? Math.max(0, 1 - (time - burst) / 1.5) : 0;
-            world.frame(time, dt, flash, state);
+            const walkingActive = world.frame(time, dt, flash, state);
             world.render();
             canvas.dataset.ready = 'true';
             dirty = false;
-            if (state.motion) schedule();
+            if (state.motion || walkingActive) schedule();
         } catch (error) {
             onFailure(error);
         }
     }
+    let inputActive = false;
     function update() {
+        if (state.walking !== inputActive) {
+            inputActive = state.walking;
+            drag = null;
+            resetControls();
+        }
         world.update(state);
         dirty = true;
         schedule();
@@ -63,18 +70,21 @@ export function renderVillage(canvas, state, context, onFailure) {
     const visibility = new IntersectionObserver(([entry]) => {
         visible = entry.isIntersecting;
         if (visible) resize();
+        else resetControls();
     });
     sizes.observe(canvas);
     visibility.observe(canvas);
     const listeners = new AbortController();
     const { signal } = listeners;
+    const resetControls = bindWalking(canvas, state, schedule, signal);
     document.addEventListener('visibilitychange', schedule, { signal });
     canvas.addEventListener('webglcontextlost', onFailure, { signal });
     canvas.addEventListener(
         'pointerdown',
         (e) => {
-            if (e.button !== 0 || !e.isPrimary) return;
-            drag = { x: e.clientX, y: e.clientY, distance: 0 };
+            if (e.button !== 0 || drag || (!e.isPrimary && !state.walking)) return;
+            if (state.walking) canvas.focus({ preventScroll: true });
+            drag = { id: e.pointerId, x: e.clientX, y: e.clientY, distance: 0 };
             canvas.setPointerCapture(e.pointerId);
         },
         { signal }
@@ -82,7 +92,7 @@ export function renderVillage(canvas, state, context, onFailure) {
     canvas.addEventListener(
         'pointermove',
         (e) => {
-            if (!drag || !canvas.hasPointerCapture(e.pointerId)) return;
+            if (drag?.id !== e.pointerId || !canvas.hasPointerCapture(e.pointerId)) return;
             const dx = e.clientX - drag.x,
                 dy = e.clientY - drag.y;
             drag.distance += Math.hypot(dx, dy);
@@ -99,18 +109,20 @@ export function renderVillage(canvas, state, context, onFailure) {
     canvas.addEventListener(
         'pointerup',
         (e) => {
+            if (drag?.id !== e.pointerId) return;
             if (e.isPrimary && drag?.distance < 5) world.tap(e.offsetX / width, e.offsetY / height);
             drag = null;
         },
         { signal }
     );
-    canvas.addEventListener(
-        'pointercancel',
-        () => {
-            drag = null;
-        },
-        { signal }
-    );
+    for (const event of ['pointercancel', 'lostpointercapture'])
+        canvas.addEventListener(
+            event,
+            (e) => {
+                if (drag?.id === e.pointerId) drag = null;
+            },
+            { signal }
+        );
     update();
     return {
         update,

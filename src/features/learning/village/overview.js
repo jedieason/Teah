@@ -53,7 +53,7 @@ export function mountVillage(host, attempts, home, catalog) {
     const el = document.createElement('article');
     el.className = 'village';
     el.innerHTML = `<div class="map">
-        <div class="scenery"><canvas aria-label="村莊地圖，可拖曳旋轉或點選村民"></canvas></div>
+        <div class="scenery"><canvas tabindex="-1" aria-label="村莊地圖，可拖曳旋轉或點選村民"></canvas></div>
         <header>
             <div class="identity">${svg('crest')}<div><small>學習總覽</small><h2></h2></div></div>
             <div class="actions">${control('light', '日照資訊', 'moon')}${control('motion', '環境動畫', 'motion')}${control('rules', '村莊規則', 'info')}</div>
@@ -65,7 +65,12 @@ export function mountVillage(host, attempts, home, catalog) {
         ]
             .map(([id, label]) => `<button type="button" data-act="${id}">${svg(id)}<span><small>${label}</small><strong></strong></span></button>`)
             .join('')}</div>
-        <div class="camera">${control('plus', '拉近', 'plus')}${control('minus', '拉遠', 'minus')}${control('center', '重設視角', 'center')}</div>
+        <div class="camera">${control('plus', '拉近', 'plus')}${control('minus', '拉遠', 'minus')}${control('perspective', '切換第一人稱', 'eye')}${control('center', '重設視角', 'center')}</div>
+        <div class="walk-controls">
+            <button type="button" data-stick aria-label="移動搖桿"><span></span></button>
+            <span class="walk-keys">WASD 移動　拖曳轉頭　空白鍵跳躍　Shift 跑步　V 切換視角</span>
+            <button type="button" data-jump aria-label="跳躍">${icon('jump')}</button>
+        </div>
         <div class="overlay">
             <div class="stamp"></div><div class="person" hidden></div><aside class="details" hidden></aside>
             <div class="harvest" hidden></div>
@@ -74,6 +79,7 @@ export function mountVillage(host, attempts, home, catalog) {
     </div>
     <div class="village-tools">
         <button data-act="home">${icon('prev')}返回題庫</button>
+        <button data-act="view" aria-pressed="false" disabled></button>
         <button class="replay" data-act="replay"></button>
     </div>
     <div class="ledger"></div>`;
@@ -84,6 +90,8 @@ export function mountVillage(host, attempts, home, catalog) {
     const state = {
         motion: !matchMedia('(prefers-reduced-motion: reduce)').matches,
         light: daylight(Date.now()),
+        walking: false,
+        third: true,
         zoom: 1,
         track: null,
         feed: false,
@@ -167,9 +175,20 @@ export function mountVillage(host, attempts, home, catalog) {
         setIcon('light', night ? 'moon' : 'sun', '日照資訊');
     }
     function updateCamera() {
+        el.classList.toggle('walking', state.walking);
+        action('view').innerHTML = state.walking ? icon('overview') + '領地俯瞰' : icon('walk') + '進入村莊';
+        action('view').setAttribute('aria-pressed', state.walking);
+        const canvas = $('canvas');
+        if (canvas)
+            canvas.setAttribute(
+                'aria-label',
+                state.walking ? '村莊漫遊，WASD 移動，拖曳或 Q 與 E 轉頭，空白鍵跳躍，V 切換視角，Esc 返回俯瞰' : '村莊地圖，可拖曳旋轉或點選村民'
+            );
         action('plus').disabled = state.zoom >= 2.5;
         action('minus').disabled = state.zoom <= 0.65;
         setIcon('motion', state.motion ? 'motion' : 'still', state.motion ? '關閉環境動畫' : '開啟環境動畫');
+        setIcon('center', 'center', state.walking ? '回到廣場' : '重設視角');
+        setIcon('perspective', state.third ? 'eye' : 'walk', state.third ? '切換第一人稱' : '切換第三人稱');
         world?.update();
     }
     function harvest() {
@@ -187,7 +206,9 @@ export function mountVillage(host, attempts, home, catalog) {
     }
     function show(i) {
         index = i;
-        const v = (state.v = data.days[i].village);
+        const v = data.days[i].village;
+        if (state.walking && v.count !== state.v.count) state.walking = false;
+        state.v = v;
         if (state.track != null) state.zoom = 1;
         state.track = null;
         state.feed = false;
@@ -284,10 +305,20 @@ export function mountVillage(host, attempts, home, catalog) {
         replayTimer = setTimeout(step, 650);
     }
 
+    function enter(walking) {
+        state.walking = walking;
+        if (walking) state.third = true;
+        follow(null);
+        if (walking) {
+            $('.harvest').hidden = true;
+            $('canvas').focus({ preventScroll: true });
+        } else action('view').focus({ preventScroll: true });
+    }
     el.onclick = (e) => {
         const b = e.target.closest('button');
         if (!b || b.closest('.ledger')) return;
         const key = b.dataset.act;
+        if (!key) return;
         if (key === 'home') {
             home();
             return;
@@ -315,21 +346,41 @@ export function mountVillage(host, attempts, home, catalog) {
             return;
         }
         $('.details').hidden = true;
+        if (key === 'dismiss' && state.walking) $('canvas').focus({ preventScroll: true });
         if (key === 'replay') {
+            if (state.walking) enter(false);
             replay();
+            return;
+        }
+        if (key === 'view') {
+            enter(!state.walking);
             return;
         }
         if (key === 'center' || key === 'release') {
             follow(null);
             world?.reset();
         }
+        if (key === 'perspective') state.third = !state.third;
+        if (state.walking && ['motion', 'center', 'perspective'].includes(key)) $('canvas').focus({ preventScroll: true });
         if (key === 'motion') state[key] = !state[key];
         if (key === 'plus' || key === 'minus') state.zoom = Math.max(0.65, Math.min(2.5, state.zoom + (key === 'plus' ? 0.25 : -0.25)));
         updateCamera();
     };
     el.onkeydown = (e) => {
+        if (state.walking && e.code === 'KeyV' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && e.target === $('canvas')) {
+            e.preventDefault();
+            action('perspective').click();
+            return;
+        }
         if (e.key === 'Escape') {
-            $('.details').hidden = true;
+            if (!$('.details').hidden) {
+                action('dismiss').click();
+                return;
+            }
+            if (state.walking) {
+                enter(false);
+                return;
+            }
             follow(null);
             world?.reset();
         }
@@ -340,10 +391,13 @@ export function mountVillage(host, attempts, home, catalog) {
         world?.dispose();
         world = null;
         flat = true;
+        state.walking = false;
+        el.classList.remove('walking');
         $('.person').hidden = true;
         $('.scenery').classList.add('flat');
         $('.fallback').textContent = '平面地圖';
         $('.fallback').hidden = false;
+        action('view').hidden = true;
         mapFallback($('.scenery'), state.v);
     }
     async function init() {
@@ -357,6 +411,7 @@ export function mountVillage(host, attempts, home, catalog) {
                 return;
             }
             world = renderVillage(canvas, state, context, fallback);
+            action('view').disabled = false;
             $('.fallback').hidden = true;
             harvest();
         } catch (error) {

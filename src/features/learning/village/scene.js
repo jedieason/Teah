@@ -4,6 +4,7 @@ import { level, STAGES, districtCount } from './history.js';
 import { sky, landscape } from './desert.js';
 import { district, granary } from './outpost.js';
 import { primitives, finishes, workshop } from './sandstone.js';
+import { explorer } from './explorer.js';
 import { atmosphere } from './atmosphere.js';
 import { villagers } from './residents.js';
 
@@ -74,7 +75,7 @@ function supplies(scene, r) {
 }
 export function createScene(renderer, s) {
     const scene = new T.Scene(),
-        camera = new T.PerspectiveCamera(26.7, 2, 0.1, 162);
+        camera = new T.PerspectiveCamera(26.7, 2, 0.034, 162);
     const r = random(7391);
     const horizon = sky(scene);
     const air = atmosphere(renderer, camera);
@@ -109,12 +110,14 @@ export function createScene(renderer, s) {
     const materials = finishes(),
         shapes = primitives(),
         lights = [];
-    landscape(scene, shapes, materials);
+    const terrain = landscape(scene, shapes, materials);
     const sections = Array.from({ length: STAGES.length + districtCount(s.total) }, (_, i) => district(scene, r, i, shapes, materials, lights));
     const vehicle = skiff(scene, shapes, materials);
     for (const g of Object.values(shapes)) g.dispose();
     const people = villagers(scene, r, materials);
-    let walls = [];
+    const visitor = explorer(scene, materials);
+    let walls = [],
+        walkBounds = [];
     const grain = supplies(scene, r);
     // Render window and lantern halos in one pass, in the same order as construction.
     const lantern = new T.MeshBasicMaterial({ map: glow(), transparent: true, depthWrite: false, blending: T.AdditiveBlending, color: 0xff8612 });
@@ -129,12 +132,14 @@ export function createScene(renderer, s) {
         yaw = 0,
         angle = 0,
         aim = 0.216,
+        walking = false,
         last = -1,
         time = 0;
     const focus = V(0, 1.74, 0);
     function reset() {
         angle = 0;
         aim = 0.216;
+        visitor.reset();
     }
     function select(x, y) {
         let best = 32,
@@ -153,7 +158,7 @@ export function createScene(renderer, s) {
         scene,
         camera,
         render() {
-            air.render(scene, distance, s.light.night);
+            air.render(scene, walking ? 0 : distance, s.light.night);
         },
         dispose: air.dispose,
         resize(w, h) {
@@ -163,6 +168,12 @@ export function createScene(renderer, s) {
             camera.aspect = aspect;
         },
         update(st) {
+            if (walking !== st.walking) {
+                walking = st.walking;
+                if (walking) visitor.reset();
+                else visitor.hide();
+                renderer.shadowMap.needsUpdate = true;
+            }
             const stage = level(st.v.count) + districtCount(st.v.count);
             if (stage !== last) {
                 sections.forEach((g, i) => (g.visible = i <= stage));
@@ -170,6 +181,7 @@ export function createScene(renderer, s) {
                 walls = sections.filter((g) => g.visible).flatMap((g) => g.userData.walls);
                 if (vehicle.visible)
                     for (const dx of [-0.52, 0, 0.52]) walls.push({ x: vehicle.position.x + dx, z: vehicle.position.z - dx * 0.35, radius: 0.398 });
+                walkBounds = walls.concat(terrain);
                 halos.count = lights.filter((light) => light.stage <= stage).length;
                 renderer.shadowMap.needsUpdate = true;
                 last = stage;
@@ -196,34 +208,49 @@ export function createScene(renderer, s) {
         },
         reset,
         drag(dx, dy) {
+            if (walking) return visitor.look(dx, dy);
             angle += dx * 4.5;
             aim = T.MathUtils.clamp(aim + dy * 1.34, 0.117, 1.32);
             if (s.track != null) s.person(null);
         },
-        tap: select,
+        tap(x, y) {
+            if (!walking) select(x, y);
+        },
         frame(t, dt, flash, st) {
             const f = st.motion && distance !== undefined ? 1 - Math.exp(-dt * 7) : 1;
             yaw += (angle - yaw) * f;
+            if (walking) {
+                if (st.input.turn) visitor.player.yaw += st.input.turn * dt * 2.25;
+                visitor.step(st.input, dt, walkBounds, people.list, st.v.bodies + min(64, st.v.population));
+                walls.push(visitor.player);
+            }
             people.update(st.v, t, dt, st.motion, walls);
+            if (walking) walls.pop();
             if (!st.motion || t - time > 0.085) {
                 time = t;
                 renderer.shadowMap.needsUpdate = true;
             }
             grain(st.v, st.feed ? flash : 0);
-            const follow = st.track != null ? people.list[st.track] : null;
-            const middle = follow ? follow.point : V(0, 1.74, 0);
-            focus.lerp(middle, f);
-            const expansion = follow ? 0 : min(0.36, max(0, last - 5) * 0.024);
-            const portrait = max(0, 1 - min(1, aspect / 1.83));
-            // Lift the camera clear of the roofs when circling behind the plaza.
-            const rise = follow ? 0.469 : 0.06 * expansion + 0.32 * portrait;
-            const targetPitch = min(1.426, aim + rise);
-            const targetDistance = (21.75 * (1 + expansion + portrait * 0.46)) / st.zoom;
-            pitch = T.MathUtils.lerp(pitch ?? targetPitch, targetPitch, f);
-            distance = T.MathUtils.lerp(distance ?? targetDistance, targetDistance, f);
-            camera.position.copy(focus).add(V(distance * sin(yaw) * cos(pitch), distance * sin(pitch), distance * cos(yaw) * cos(pitch)));
-            camera.lookAt(focus);
-            camera.updateProjectionMatrix();
+            if (walking) {
+                visitor.view(camera, walkBounds, st);
+                camera.updateMatrixWorld();
+            } else {
+                camera.fov = 26.7;
+                const follow = st.track != null ? people.list[st.track] : null;
+                const middle = follow ? follow.point : V(0, 1.74, 0);
+                focus.lerp(middle, f);
+                const expansion = follow ? 0 : min(0.36, max(0, last - 5) * 0.024);
+                const portrait = max(0, 1 - min(1, aspect / 1.83));
+                // Lift the camera clear of the roofs when circling behind the plaza.
+                const rise = follow ? 0.469 : 0.06 * expansion + 0.32 * portrait;
+                const targetPitch = min(1.426, aim + rise);
+                const targetDistance = (21.75 * (1 + expansion + portrait * 0.46)) / st.zoom;
+                pitch = T.MathUtils.lerp(pitch ?? targetPitch, targetPitch, f);
+                distance = T.MathUtils.lerp(distance ?? targetDistance, targetDistance, f);
+                camera.position.copy(focus).add(V(distance * sin(yaw) * cos(pitch), distance * sin(pitch), distance * cos(yaw) * cos(pitch)));
+                camera.lookAt(focus);
+                camera.updateProjectionMatrix();
+            }
             plane.quaternion.copy(camera.quaternion);
             for (let i = 0; i < halos.count; i++) {
                 plane.position.copy(lights[i].at);
@@ -232,8 +259,9 @@ export function createScene(renderer, s) {
                 halos.setMatrixAt(i, plane.matrix);
             }
             halos.instanceMatrix.needsUpdate = true;
-            scene.fog.near = distance - 1.5;
-            scene.fog.far = distance + 41;
+            scene.fog.near = walking ? 4 : distance - 1.5;
+            scene.fog.far = walking ? 38 : distance + 41;
+            return walking && (!visitor.player.grounded || !!st.input.turn || !!st.input.forward || !!st.input.side);
         }
     };
 }

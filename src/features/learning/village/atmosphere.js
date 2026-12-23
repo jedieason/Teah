@@ -49,6 +49,7 @@ export function atmosphere(renderer, camera) {
          vec3 shine=vec3(0.);
          vec3 blur=vec3(0.);
          float blurSize=smoothstep(.28,.63,abs(d-focus)/max(d,1.));
+         if(focus==0.)blurSize=smoothstep(9.,32.,d);
          if(d>clip.y*.97)blurSize=0.;
          float radius=clamp(.47/d,.004,.055);
          for(int i=0;i<TAPS;i++){

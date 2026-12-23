@@ -104,6 +104,7 @@ function mesaGeometry(seed) {
 }
 export function landscape(scene, shapes, materials) {
     const r = random(444);
+    const terrain = [];
     const g = new T.PlaneGeometry(100, 100, 182, 182).rotateX(-Math.PI / 2);
     const p = g.attributes.position,
         colors = [];
@@ -160,6 +161,7 @@ export function landscape(scene, shapes, materials) {
     }
     const { box, put, tube, shade, finish } = workshop(scene, shapes, materials);
     function boulder(x, z, size) {
+        if (size > 0.23 && Math.hypot(x, z) < 19) terrain.push({ x, z, radius: 0.89 * size });
         shade(x, z, 2.6 * size, size * 1.95);
         put(
             size > 0.4 ? 'stone' : 'rock',
@@ -177,6 +179,7 @@ export function landscape(scene, shapes, materials) {
         );
     }
     function tree(x, z, size) {
+        terrain.push({ x, z, radius: 0.13 * size });
         shade(x, z, 1.93 * size, 1.27 * size);
         tube(x, size * 0.46, z, 0.063 * size, size * 0.96, '#754836', 0, 0, 0.12);
         for (let d of [-1, 1]) {
@@ -288,4 +291,5 @@ export function landscape(scene, shapes, materials) {
         tube(x + 0.18, y + 0.46, z, 0.086, 1.11, '#8b5a47');
     }
     finish();
+    return terrain;
 }
