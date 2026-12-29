@@ -1,5 +1,5 @@
 import { chromium } from 'playwright';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
@@ -108,27 +108,28 @@ try {
     assert.deepEqual(neUnits, ['醫學一年份', '醫學一單元', '醫學二年份', '醫學二單元']);
     assert.equal(await page.locator('#continue-section').isVisible(), false, '國考 should not show normal 題庫 continue card');
 
-    // 4. Enter 醫學二單元 -> expand 病理學 -> verify 「全」 + years with independent progress bars
+    // 4. Enter 醫學二單元 -> click 病理學 -> opens modal with 「全」 + every year and independent progress bars
     await page.locator('.bank-folder', { hasText: '醫學二單元' }).locator('.bank-open').click();
     await page.waitForFunction(() => document.querySelectorAll('.ne-subject-card').length === 2);
     const pathCard = page.locator('.ne-subject-card[data-subject="病理學"]');
-    await pathCard.locator('.ne-subject-toggle').click();
-    await pathCard.locator('.ne-subject-menu').waitFor({ state: 'visible' });
+    await pathCard.locator('.bank-open').click();
+    const subjectModal = page.locator('#nationalExamSubjectModal');
+    await subjectModal.waitFor({ state: 'visible' });
 
-    assert.match(await pathCard.locator('.ne-all-title').innerText(), /病理學（全）/);
-    const yearLabels = await pathCard.locator('.ne-year-title').allInnerTexts();
+    assert.equal(await subjectModal.locator('#nationalExamSubjectUnit').innerText(), '醫學二單元');
+    assert.equal(await subjectModal.locator('#nationalExamSubjectTitle').innerText(), '病理學');
+    assert.match(await subjectModal.locator('.ne-all-title').innerText(), /病理學（全）/);
+    const yearLabels = await subjectModal.locator('.ne-year-title').allInnerTexts();
     assert.deepEqual(yearLabels, ['101 年（第一次）', '100 年']);
-    assert.match(await pathCard.locator('.ne-year-item[data-year="100"] .ne-year-progress').innerText(), /0\/4/);
+    assert.match(await subjectModal.locator('.ne-year-item[data-year="100"] .ne-year-progress').innerText(), /0\/4/);
 
-    // 5. Start 病理學（全）and answer 1 question (101-1 is newest-first in sequential order, then answer 100-1 too)
-    await pathCard.locator('.ne-all-button').click();
+    // 5. Start 病理學（全）from modal and answer 3 questions (2 from 101-1 + 1 from 100-1)
+    await subjectModal.locator('.ne-all-button').click();
     await page.locator('#quizActionModal').waitFor({ state: 'visible' });
-    // Ensure sequential order so first 2 questions are 101-1, question 3 is 100-1
     await page.locator('.quiz-order-btn[data-order="sequential"]').click();
     await page.locator('#quizActionRestartBtn').click();
     await page.locator('.quiz-container').waitFor({ state: 'visible' });
 
-    // Answer 3 questions in 全: 2 from 101-1 + 1 from 100-1
     for (let i = 0; i < 3; i++) {
         await page.locator('.option-button').first().click();
         await page.locator('#confirm-btn').click();
@@ -138,22 +139,24 @@ try {
 
     // Return to 國考 -> verify:
     // - Continue card in 國考 shows 病理學（全）(3/6)
-    // - Expanded 病理學 menu shows 101 年 = 2/2 (100%) AND 100 年 = 1/4 (25%) AND 第一次 chip = 1/2!
+    // - Re-opening 病理學 modal shows 101 年 = 2/2 (100%) AND 100 年 = 1/4 (25%) AND 第一次 chip = 1/2!
     await page.locator('.quiz-title').click();
     await page.locator('.start-screen').waitFor({ state: 'visible' });
     await page.locator('#continue-section').waitFor({ state: 'visible' });
     assert.match(await page.locator('#continue-title-text').innerText(), /醫學二單元｜病理學（全）/);
     assert.match(await page.locator('#continue-stats-text').innerText(), /3\/6/);
 
-    const pathCardAfter = page.locator('.ne-subject-card[data-subject="病理學"]');
-    await pathCardAfter.locator('.ne-subject-menu').waitFor({ state: 'visible' });
-    assert.match(await pathCardAfter.locator('.ne-all-progress').innerText(), /3\/6 \(50%\)/);
-    assert.match(await pathCardAfter.locator('.ne-year-item[data-year="101"] .ne-year-progress').innerText(), /已完成 2\/2/);
-    assert.match(await pathCardAfter.locator('.ne-year-item[data-year="100"] .ne-year-progress').innerText(), /1\/4 \(25%\)/);
-    assert.match(await pathCardAfter.locator('.ne-year-item[data-year="100"] .ne-session-chip').first().innerText(), /第一次 1\/2/);
+    await page.locator('.ne-subject-card[data-subject="病理學"] .bank-open').click();
+    await subjectModal.waitFor({ state: 'visible' });
+    await mkdir('artifacts/qa', { recursive: true });
+    await page.screenshot({ path: 'artifacts/qa/national-exam-subject-modal.png' });
+    assert.match(await subjectModal.locator('.ne-all-progress').innerText(), /3\/6 \(50%\)/);
+    assert.match(await subjectModal.locator('.ne-year-item[data-year="101"] .ne-year-progress').innerText(), /已完成 2\/2/);
+    assert.match(await subjectModal.locator('.ne-year-item[data-year="100"] .ne-year-progress').innerText(), /1\/4 \(25%\)/);
+    assert.match(await subjectModal.locator('.ne-year-item[data-year="100"] .ne-session-chip').first().innerText(), /第一次 1\/2/);
 
-    // 6. Pick single year 100 年 -> modal shows synced 1/4 progress, and starting fresh launches 4 questions of 100 年 only
-    await pathCardAfter.locator('.ne-year-item[data-year="100"] .ne-year-open').click();
+    // 6. Pick single year 100 年 from modal -> modal shows synced 1/4 progress, and continuing launches 4 questions of 100 年 only
+    await subjectModal.locator('.ne-year-item[data-year="100"] .ne-year-open').click();
     await page.locator('#quizActionModal').waitFor({ state: 'visible' });
     assert.match(await page.locator('#quizActionTitle').innerText(), /病理學 · 100 年/);
     assert.match(await page.locator('#quizActionCount').innerText(), /1 \/ 4 題/);

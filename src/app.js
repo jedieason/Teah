@@ -1512,8 +1512,7 @@ async function fetchQuizList() {
         bankLibrary.render(data, {
             scope: ['library', 'national-exam', 'archive'].includes(libraryPage) ? libraryPage : (viewArchiveMode ? 'archive' : 'library'),
             archived: viewArchiveMode,
-            folder: currentActiveFolder,
-            expandedSubject: currentExpandedSubject
+            folder: currentActiveFolder
         });
         questionSearch.setCatalog(data);
     } catch (error) {
@@ -2785,13 +2784,12 @@ if (menuLogout) menuLogout.addEventListener('click', async () => {
 const menuEditQuizName = document.getElementById('menuEditQuizName');
 let viewArchiveMode = false;
 let currentActiveFolder = null;
-let currentExpandedSubject = null;
 let libraryPage = 'library';
 let learningHub = null;
 const libraryLocations = {
-    library: { folder: null, expandedSubject: null, scroll: 0, query: '' },
-    'national-exam': { folder: null, expandedSubject: null, scroll: 0, query: '' },
-    archive: { folder: null, expandedSubject: null, scroll: 0, query: '' },
+    library: { folder: null, scroll: 0, query: '' },
+    'national-exam': { folder: null, scroll: 0, query: '' },
+    archive: { folder: null, scroll: 0, query: '' },
     collection: { scroll: 0 },
     flashcard: { scroll: 0 },
     learning: { scroll: 0 }
@@ -2802,7 +2800,6 @@ function showLibraryPage(page) {
     if (page !== libraryPage) { old.scroll = window.scrollY; bankLibrary.stopManaging(); }
     if (['library', 'national-exam', 'archive'].includes(libraryPage)) {
         old.folder = currentActiveFolder;
-        old.expandedSubject = currentExpandedSubject;
         old.query = document.getElementById('bankSearch').value;
     }
     libraryPage = page;
@@ -2832,7 +2829,6 @@ function showLibraryPage(page) {
     } else if (['library', 'national-exam', 'archive'].includes(page)) {
         viewArchiveMode = page === 'archive';
         currentActiveFolder = libraryLocations[page].folder;
-        currentExpandedSubject = libraryLocations[page].expandedSubject ?? null;
         const pageTitle = document.getElementById('libraryPageTitle');
         const sectionHeader = document.getElementById('librarySectionHeader');
         if (pageTitle) pageTitle.textContent = viewArchiveMode ? '典藏庫' : '';
@@ -4756,6 +4752,150 @@ async function fetchUserProgressAndMistakes(user) {
 }
 
 
+function closeNationalExamSubjectModal() {
+    const modal = document.getElementById('nationalExamSubjectModal');
+    if (modal) {
+        modal.style.display = 'none';
+        document.body.style.overflow = '';
+    }
+}
+
+function openNationalExamSubjectModal(payload) {
+    const modal = document.getElementById('nationalExamSubjectModal');
+    const unitEl = document.getElementById('nationalExamSubjectUnit');
+    const titleEl = document.getElementById('nationalExamSubjectTitle');
+    const metaEl = document.getElementById('nationalExamSubjectMeta');
+    const bodyEl = document.getElementById('nationalExamSubjectBody');
+    if (!modal || !bodyEl) return;
+
+    const { unit, subUnit, allStorageKey, bankKeys, sessionCount, totalQuestions, progress: subProgress, answeredByBank, years } = payload;
+    if (unitEl) unitEl.textContent = unit;
+    if (titleEl) titleEl.textContent = subUnit;
+    if (metaEl) metaEl.textContent = `${years.length} 個年份（${sessionCount} 份試卷）· ${totalQuestions} 題`;
+
+    bodyEl.replaceChildren();
+    const mk = (tag, text, parent, cls) => {
+        const el = document.createElement(tag);
+        if (text != null) el.textContent = text;
+        if (cls) el.className = cls;
+        parent?.append(el);
+        return el;
+    };
+
+    const allBtn = mk('button', null, bodyEl, 'ne-all-button');
+    allBtn.type = 'button';
+    allBtn.onclick = () => {
+        closeNationalExamSubjectModal();
+        openCompositeQuizActionModal({
+            kind: 'all',
+            unit,
+            subUnit,
+            year: null,
+            yearLabel: '全部年份',
+            storageKey: allStorageKey,
+            bankKeys,
+            title: `${subUnit}（全）`,
+            subject: unit,
+            progress: subProgress,
+            answeredByBank
+        });
+    };
+    const allBadge = mk('span', '全', allBtn, 'ne-all-badge');
+    allBadge.setAttribute('aria-hidden', 'true');
+    const allInfo = mk('span', null, allBtn, 'ne-all-info');
+    mk('span', `${subUnit}（全）`, allInfo, 'ne-all-title');
+    mk('span', `全部 ${years.length} 個年份（${sessionCount} 份試卷）· ${totalQuestions} 題`, allInfo, 'ne-all-subtitle');
+    const allProg = mk('span', null, allBtn, 'ne-all-progress');
+    mk('span', subProgress.percent >= 100 ? '已完成' : subProgress.done ? `已作答 ${subProgress.done}/${subProgress.total} (${subProgress.percent}%)` : '尚未作答', allProg, subProgress.percent >= 100 ? 'bank-complete' : '');
+    const allTrack = mk('span', null, allProg, 'bank-progress-track');
+    const allFill = mk('span', null, allTrack);
+    allFill.style.width = `${subProgress.percent}%`;
+
+    const yearGrid = mk('div', null, bodyEl, 'ne-year-grid');
+    for (const yearGroup of years) {
+        const yearProgress = yearGroup.progress;
+        const yearItem = mk('div', null, yearGrid, 'ne-year-item');
+        yearItem.dataset.year = yearGroup.year || yearGroup.yearLabel;
+
+        const singleOnly = yearGroup.sessions.length === 1;
+        const yearBtn = mk('button', null, yearItem, 'ne-year-open');
+        yearBtn.type = 'button';
+        yearBtn.onclick = () => {
+            closeNationalExamSubjectModal();
+            if (singleOnly) {
+                openQuizActionModal(yearGroup.sessions[0].key, userProgressCache[getQuizStorageName(yearGroup.sessions[0].key)], {
+                    syncedProgress: yearProgress,
+                    answeredByBank
+                });
+            } else {
+                openCompositeQuizActionModal({
+                    kind: 'year',
+                    unit,
+                    subUnit,
+                    year: yearGroup.year,
+                    yearLabel: yearGroup.yearLabel,
+                    storageKey: yearGroup.storageKey,
+                    bankKeys: yearGroup.bankKeys,
+                    title: `${subUnit} · ${yearGroup.yearLabel}`,
+                    subject: unit,
+                    progress: yearProgress,
+                    answeredByBank
+                });
+            }
+        };
+
+        const yearHead = mk('span', null, yearBtn, 'ne-year-head');
+        const headingText = singleOnly && yearGroup.sessions[0].termLabel
+            ? `${yearGroup.yearLabel}（${yearGroup.sessions[0].termLabel}）`
+            : yearGroup.yearLabel;
+        mk('span', headingText, yearHead, 'ne-year-title');
+        mk('span', `${yearGroup.totalQuestions} 題`, yearHead, 'ne-year-count');
+
+        const yearState = mk('span', null, yearBtn, 'ne-year-progress');
+        const statusLabel = yearProgress.percent >= 100
+            ? `已完成 ${yearProgress.done}/${yearProgress.total}`
+            : yearProgress.done
+                ? `${yearProgress.done}/${yearProgress.total} (${yearProgress.percent}%)`
+                : `0/${yearProgress.total}`;
+        mk('span', statusLabel, yearState, yearProgress.percent >= 100 ? 'bank-complete' : '');
+        const track = mk('span', null, yearState, 'ne-year-track');
+        const fill = mk('span', null, track);
+        fill.style.width = `${yearProgress.percent}%`;
+
+        if (!singleOnly) {
+            const chips = mk('div', null, yearItem, 'ne-session-chips');
+            for (const session of yearGroup.sessions) {
+                const sProg = session.progress;
+                const chipText = sProg.done
+                    ? `${session.termLabel || session.examSession} ${sProg.done}/${sProg.total}`
+                    : `${session.termLabel || session.examSession} · ${session.count} 題`;
+                const chip = mk('button', chipText, chips, `ne-session-chip${sProg.percent >= 100 ? ' is-complete' : sProg.done ? ' has-progress' : ''}`);
+                chip.type = 'button';
+                chip.setAttribute('aria-label', `${subUnit} ${session.examSession}`);
+                chip.onclick = () => {
+                    closeNationalExamSubjectModal();
+                    openQuizActionModal(session.key, userProgressCache[getQuizStorageName(session.key)], {
+                        syncedProgress: sProg,
+                        answeredByBank
+                    });
+                };
+            }
+        }
+    }
+
+    modal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+    bodyEl.scrollTop = 0;
+    allBtn.focus({ preventScroll: true });
+}
+
+const nationalExamSubjectModal = document.getElementById('nationalExamSubjectModal');
+const nationalExamSubjectCloseBtn = document.getElementById('nationalExamSubjectCloseBtn');
+if (nationalExamSubjectCloseBtn) nationalExamSubjectCloseBtn.addEventListener('click', closeNationalExamSubjectModal);
+if (nationalExamSubjectModal) nationalExamSubjectModal.addEventListener('click', e => {
+    if (e.target === nationalExamSubjectModal) closeNationalExamSubjectModal();
+});
+
 const quizActionCloseBtn = document.getElementById('quizActionCloseBtn');
 if (quizActionCloseBtn) quizActionCloseBtn.addEventListener('click', () => {
     closeQuizActionModal();
@@ -4783,8 +4923,8 @@ const bankLibrary = mountBankLibrary({
     getAllProgress: () => userProgressCache,
     getStorageKey: getQuizStorageName,
     onFolder: folder => { currentActiveFolder = folder; },
-    onExpandedSubject: subject => { currentExpandedSubject = subject; },
     onOpen: (key, options) => openQuizActionModal(key, userProgressCache[getQuizStorageName(key)], options),
+    onOpenSubject: payload => openNationalExamSubjectModal(payload),
     onOpenComposite: descriptor => openCompositeQuizActionModal(descriptor),
     onEditContent: (key, idx, opts) => contentEditor.open(key, idx, opts),
     onManage: managing => { const label = menuEditQuizName?.querySelector('.item-label'); if (label) label.textContent = managing ? '完成管理' : '管理題庫'; },
@@ -4826,8 +4966,7 @@ function returnHome() {
         bankLibrary.render(catalogData, {
             scope: ['library', 'national-exam', 'archive'].includes(libraryPage) ? libraryPage : (viewArchiveMode ? 'archive' : 'library'),
             archived: viewArchiveMode,
-            folder: currentActiveFolder,
-            expandedSubject: currentExpandedSubject
+            folder: currentActiveFolder
         });
     }
     fetchQuizList().then(() => window.scrollTo(0, libraryLocations[libraryPage].scroll));

@@ -37,10 +37,10 @@ export function bankLabel(key) {
 
 export function mountBankLibrary({
     grid, navigation, input, getUser, getProgress, getAllProgress, getStorageKey,
-    onFolder, onExpandedSubject, onOpen, onOpenComposite, onEditContent, onChanged, onManage, refreshSearch
+    onFolder, onOpen, onOpenSubject, onOpenComposite, onEditContent, onChanged, onManage, refreshSearch
 }) {
     const $ = id => document.getElementById(id);
-    let catalog = {}, scope = 'library', archived = false, folder = null, expandedSubject = null, query = '', managing = false;
+    let catalog = {}, scope = 'library', archived = false, folder = null, query = '', managing = false;
     const describeBank = key => bankLabel(bankTitle(key, catalog));
     let selection = new Set(), visibleKeys = [], menu = null, menuTrigger = null;
     let layout = 'grid', sort = 'name', dialogState = null, busy = false, owner, loaded = false, loading = true;
@@ -180,8 +180,8 @@ export function mountBankLibrary({
         updateSelection();
     }
     function navigate(next) {
-        folder = next; expandedSubject = null; query = ''; input.value = ''; selection.clear();
-        onFolder(next); onExpandedSubject?.(null); render(); refreshSearch();
+        folder = next; query = ''; input.value = ''; selection.clear();
+        onFolder(next); render(); refreshSearch();
         (navigation.querySelector('.bank-location button') || grid.querySelector('button'))?.focus({ preventScroll: true });
     }
     function openFolderMenu(trigger, subject, banks) {
@@ -295,20 +295,14 @@ export function mountBankLibrary({
             enriched.sort((a, b) => b.subProgress.percent - a.subProgress.percent);
         }
 
-        if (expandedSubject && !enriched.some(item => item.sub.subUnit === expandedSubject)) {
-            expandedSubject = null;
-            onExpandedSubject?.(null);
-        }
-
         grid.className = `units-grid bank-library-grid ne-unit-grid ${layout === 'list' ? 'bank-list' : ''} ${managing ? 'is-managing' : ''}`;
         grid.replaceChildren();
 
         for (const { sub, answeredByBank, subProgress } of enriched) {
-            const isExpanded = !managing && expandedSubject === sub.subUnit;
             const allSelected = sub.bankKeys.length > 0 && sub.bankKeys.every(k => selection.has(k));
             const someSelected = !allSelected && sub.bankKeys.some(k => selection.has(k));
 
-            const card = node('article', null, grid, `unit-card bank-folder ne-subject-card${isExpanded ? ' is-expanded' : ''}`);
+            const card = node('article', null, grid, 'unit-card bank-folder ne-subject-card');
             card.dataset.subject = sub.subUnit;
             card.dataset.banks = sub.bankKeys.join('\0');
             if (allSelected) card.classList.add('is-selected');
@@ -321,133 +315,52 @@ export function mountBankLibrary({
             checkbox.setAttribute('aria-label', `選取 ${sub.subUnit}`);
             checkbox.onchange = () => toggleUnit(sub.subUnit, sub.bankKeys);
 
-            const toggleBtn = button(null, card, () => {
+            const openBtn = button(null, card, () => {
+                if (!requireUser()) return;
                 if (managing) {
-                    if (!requireUser()) return;
                     toggleUnit(sub.subUnit, sub.bankKeys);
                     return;
                 }
-                expandedSubject = isExpanded ? null : sub.subUnit;
-                onExpandedSubject?.(expandedSubject);
-                render();
-                const target = grid.querySelector(`.ne-subject-card[data-subject="${CSS.escape(sub.subUnit)}"] .ne-subject-toggle`);
-                target?.focus({ preventScroll: true });
-            }, 'bank-open bank-folder-open ne-subject-toggle');
-            toggleBtn.setAttribute('aria-expanded', String(isExpanded));
-            if (managing) toggleBtn.setAttribute('aria-pressed', String(allSelected));
+                const years = sub.years.map(yearGroup => ({
+                    ...yearGroup,
+                    progress: computeBanksSyncedProgress({
+                        unit: folder, subUnit: sub.subUnit, bankKeys: yearGroup.bankKeys,
+                        catalog, progressCache: cache, getStorageKey, answeredByBank
+                    }),
+                    sessions: yearGroup.sessions.map(session => ({
+                        ...session,
+                        progress: computeBanksSyncedProgress({
+                            unit: folder, subUnit: sub.subUnit, bankKeys: [session.key],
+                            catalog, progressCache: cache, getStorageKey, answeredByBank
+                        })
+                    }))
+                }));
+                onOpenSubject?.({
+                    unit: folder,
+                    subUnit: sub.subUnit,
+                    allStorageKey: sub.allStorageKey,
+                    bankKeys: sub.bankKeys,
+                    sessionCount: sub.sessionCount,
+                    totalQuestions: sub.totalQuestions,
+                    progress: subProgress,
+                    answeredByBank,
+                    years
+                });
+            }, 'bank-open bank-folder-open');
+            if (managing) openBtn.setAttribute('aria-pressed', String(allSelected));
 
-            const box = node('span', null, toggleBtn, 'unit-icon-box');
+            const box = node('span', null, openBtn, 'unit-icon-box');
             box.innerHTML = icon('folder');
-            const info = node('span', null, toggleBtn, 'unit-info');
-            const titleRow = node('span', null, info, 'ne-subject-title-row');
-            node('span', sub.subUnit, titleRow, 'unit-title');
-            const chevron = node('span', null, titleRow, 'ne-subject-chevron');
-            chevron.innerHTML = icon('chevron');
+            const info = node('span', null, openBtn, 'unit-info');
+            node('span', sub.subUnit, info, 'unit-title');
             node('span', `${sub.years.length} 個年份 · ${sub.totalQuestions} 題`, info, 'unit-subtitle');
-            appendProgressUI(toggleBtn, subProgress);
+            appendProgressUI(openBtn, subProgress);
 
             const more = button(null, card, () => openFolderMenu(more, sub.subUnit, sub.bankKeys), 'bank-more bank-icon-button');
             more.innerHTML = icon('more');
             more.setAttribute('aria-label', `${sub.subUnit}的更多操作`);
             more.setAttribute('aria-haspopup', 'menu');
             more.setAttribute('aria-expanded', 'false');
-
-            if (isExpanded) {
-                const menuPanel = node('div', null, card, 'ne-subject-menu');
-                menuPanel.setAttribute('role', 'region');
-                menuPanel.setAttribute('aria-label', `${sub.subUnit}年份選單`);
-
-                const allBtn = button(null, menuPanel, () => {
-                    if (!requireUser()) return;
-                    onOpenComposite?.({
-                        kind: 'all',
-                        unit: folder,
-                        subUnit: sub.subUnit,
-                        year: null,
-                        yearLabel: '全部年份',
-                        storageKey: sub.allStorageKey,
-                        bankKeys: sub.bankKeys,
-                        title: `${sub.subUnit}（全）`,
-                        subject: folder,
-                        progress: subProgress,
-                        answeredByBank
-                    });
-                }, 'ne-all-button');
-                const allIcon = node('span', '全', allBtn, 'ne-all-badge');
-                allIcon.setAttribute('aria-hidden', 'true');
-                const allInfo = node('span', null, allBtn, 'ne-all-info');
-                node('span', `${sub.subUnit}（全）`, allInfo, 'ne-all-title');
-                node('span', `全部 ${sub.years.length} 個年份（${sub.sessionCount} 份試卷）· ${sub.totalQuestions} 題`, allInfo, 'ne-all-subtitle');
-                appendProgressUI(allBtn, subProgress, 'bank-progress ne-all-progress');
-
-                const yearGrid = node('div', null, menuPanel, 'ne-year-grid');
-                for (const yearGroup of sub.years) {
-                    const yearProgress = computeBanksSyncedProgress({
-                        unit: folder, subUnit: sub.subUnit, bankKeys: yearGroup.bankKeys,
-                        catalog, progressCache: cache, getStorageKey, answeredByBank
-                    });
-                    const yearItem = node('div', null, yearGrid, 'ne-year-item');
-                    yearItem.dataset.year = yearGroup.year || yearGroup.yearLabel;
-
-                    const singleOnly = yearGroup.sessions.length === 1;
-                    const yearBtn = button(null, yearItem, () => {
-                        if (!requireUser()) return;
-                        if (singleOnly) {
-                            onOpen(yearGroup.sessions[0].key, { syncedProgress: yearProgress, answeredByBank });
-                        } else {
-                            onOpenComposite?.({
-                                kind: 'year',
-                                unit: folder,
-                                subUnit: sub.subUnit,
-                                year: yearGroup.year,
-                                yearLabel: yearGroup.yearLabel,
-                                storageKey: yearGroup.storageKey,
-                                bankKeys: yearGroup.bankKeys,
-                                title: `${sub.subUnit} · ${yearGroup.yearLabel}`,
-                                subject: folder,
-                                progress: yearProgress,
-                                answeredByBank
-                            });
-                        }
-                    }, 'ne-year-open');
-
-                    const yearHead = node('span', null, yearBtn, 'ne-year-head');
-                    const headingText = singleOnly && yearGroup.sessions[0].termLabel
-                        ? `${yearGroup.yearLabel}（${yearGroup.sessions[0].termLabel}）`
-                        : yearGroup.yearLabel;
-                    node('span', headingText, yearHead, 'ne-year-title');
-                    node('span', `${yearGroup.totalQuestions} 題`, yearHead, 'ne-year-count');
-
-                    const yearState = node('span', null, yearBtn, 'ne-year-progress');
-                    const statusLabel = yearProgress.percent >= 100
-                        ? `已完成 ${yearProgress.done}/${yearProgress.total}`
-                        : yearProgress.done
-                            ? `${yearProgress.done}/${yearProgress.total} (${yearProgress.percent}%)`
-                            : `0/${yearProgress.total}`;
-                    node('span', statusLabel, yearState, yearProgress.percent >= 100 ? 'bank-complete' : '');
-                    const track = node('span', null, yearState, 'ne-year-track');
-                    const fill = node('span', null, track);
-                    fill.style.width = `${yearProgress.percent}%`;
-
-                    if (!singleOnly) {
-                        const chips = node('div', null, yearItem, 'ne-session-chips');
-                        for (const session of yearGroup.sessions) {
-                            const sProg = computeBanksSyncedProgress({
-                                unit: folder, subUnit: sub.subUnit, bankKeys: [session.key],
-                                catalog, progressCache: cache, getStorageKey, answeredByBank
-                            });
-                            const chipText = sProg.done
-                                ? `${session.termLabel || session.examSession} ${sProg.done}/${sProg.total}`
-                                : `${session.termLabel || session.examSession} · ${session.count} 題`;
-                            const chip = button(chipText, chips, () => {
-                                if (!requireUser()) return;
-                                onOpen(session.key, { syncedProgress: sProg, answeredByBank });
-                            }, `ne-session-chip${sProg.percent >= 100 ? ' is-complete' : sProg.done ? ' has-progress' : ''}`);
-                            chip.setAttribute('aria-label', `${sub.subUnit} ${session.examSession}`);
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -685,17 +598,16 @@ export function mountBankLibrary({
         render(data, options = {}) {
             const nextScope = options.scope || (options.archived ? 'archive' : 'library');
             if (owner !== getUser() || scope !== nextScope) {
-                selection.clear(); managing = false; expandedSubject = null;
+                selection.clear(); managing = false;
                 const manageBtn = $('libraryManage');
                 if (manageBtn) { manageBtn.textContent = '管理題庫'; manageBtn.setAttribute('aria-pressed', 'false'); }
                 onManage(false);
             }
             owner = getUser(); catalog = { ...data }; scope = nextScope; archived = scope === 'archive'; folder = options.folder ?? null;
-            if ('expandedSubject' in options) expandedSubject = options.expandedSubject;
             loaded = true; loading = false;
             selection = new Set([...selection].filter(key => catalog[key]));
             if (folder && !Object.keys(catalog).some(key => matchesScope(key) && describeBank(key).subject === folder)) {
-                folder = null; expandedSubject = null; onFolder(null); onExpandedSubject?.(null);
+                folder = null; onFolder(null);
             }
             query = normalizeSearchText(input.value); render();
         },
@@ -710,6 +622,6 @@ export function mountBankLibrary({
         toggleManage() { setManaging(!managing); },
         stopManaging() { setManaging(false); },
         setLoading(value = true) { loading = Boolean(value); if (!loaded || !Object.keys(catalog).length) render(); },
-        resetForUser() { selection.clear(); expandedSubject = null; setManaging(false); dismiss(); status.textContent = ''; navigation.hidden = false; grid.hidden = false; },
+        resetForUser() { selection.clear(); setManaging(false); dismiss(); status.textContent = ''; navigation.hidden = false; grid.hidden = false; },
     };
 }
