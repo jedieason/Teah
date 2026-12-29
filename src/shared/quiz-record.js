@@ -1,12 +1,14 @@
 import { canonicalQuestion } from '../features/mistakes/model.js';
 import { isTrueFalseOptions, sortOptionKeys, getOrderedOptionEntries, normalizeQuestionOptions } from './content.js';
+import { formatNationalExamTitle } from './national-exam.js';
 
 export { isTrueFalseOptions, sortOptionKeys, getOrderedOptionEntries, normalizeQuestionOptions };
 
 export function resolveQuizTitle({ selectedJson = '', isMistakePracticeMode = false, sessionKind = 'bank', defaultTitle = '測驗' } = {}) {
     if (isMistakePracticeMode || sessionKind === 'mistake') return '錯題複習';
     if (sessionKind === 'custom') return '自訂測驗';
-    const clean = (selectedJson || '').split('/').pop().replace(/^_Archive_/, '').replace(/\.json$/, '').trim();
+    const raw = (selectedJson || '').split('/').pop().replace(/\.json$/, '').trim();
+    const clean = formatNationalExamTitle(raw).trim();
     return clean || defaultTitle;
 }
 

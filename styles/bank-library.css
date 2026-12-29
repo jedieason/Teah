@@ -105,3 +105,48 @@
     .library-header-actions button { padding-inline: 10px; }
     .bank-view-controls { width: 100%; justify-content: flex-end; }
 }
+
+/* National exam expandable subject menu */
+.ne-subject-card.is-expanded { grid-column: 1 / -1; background: #fff; border-color: #c2d4f0; }
+.ne-subject-card.is-expanded:hover { background: #fff; border-color: #aec7ec; }
+.ne-subject-card.is-expanded > .bank-open { border-radius: 16px 16px 0 0; }
+.ne-subject-card.is-expanded > .bank-open:hover { background: #f7f9fc; }
+.ne-subject-title-row { display: flex; align-items: center; gap: 8px; }
+.ne-subject-chevron { display: inline-flex; align-items: center; color: #697078; transition: transform .18s ease; }
+.ne-subject-chevron svg { width: 18px; height: 18px; }
+.ne-subject-card.is-expanded .ne-subject-chevron { transform: rotate(180deg); color: #0b57d0; }
+.ne-subject-menu { border-top: 1px solid #e6ebf2; padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 16px; background: #f8fafd; border-radius: 0 0 16px 16px; }
+.ne-all-button { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 10px 14px; width: 100%; padding: 14px 16px; border: 1px solid #d3e3fd; border-radius: 12px; background: #edf3ff; color: #183f76; text-align: left; cursor: pointer; box-sizing: border-box; transition: background .15s, border-color .15s; }
+.ne-all-button:hover { background: #e2ecff; border-color: #0b57d0; }
+.ne-all-badge { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px; background: #0b57d0; color: #fff; font: 600 16px/1 var(--ui-font); flex-shrink: 0; }
+.ne-all-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ne-all-title { font: 600 15px/1.4 var(--ui-font); color: #183f76; }
+.ne-all-subtitle { font: 12px/1.5 var(--ui-font); color: #47628a; }
+.ne-all-progress { grid-column: auto; border-top: 0; padding-top: 0; color: #36527a; flex-direction: column; align-items: flex-end; gap: 6px; }
+.ne-all-progress .bank-progress-track { width: 96px; background: #d5e2f7; }
+.ne-year-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 10px; }
+.ne-year-item { display: flex; flex-direction: column; background: #fff; border: 1px solid #dfe3e8; border-radius: 12px; overflow: hidden; transition: border-color .15s, background .15s; }
+.ne-year-item:hover { border-color: #bec9d7; }
+.ne-year-open { display: flex; flex-direction: column; gap: 8px; width: 100%; padding: 12px 14px; border: 0; background: transparent; text-align: left; color: #202124; cursor: pointer; box-sizing: border-box; }
+.ne-year-open:hover { background: #f7f9fc; }
+.ne-year-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ne-year-title { font: 600 14px/1.4 var(--ui-font); color: #202124; }
+.ne-year-count { font: 12px/1.4 var(--ui-font); color: #697078; white-space: nowrap; }
+.ne-year-progress { display: flex; align-items: center; gap: 8px; font: 11px/1.4 var(--ui-font); color: #697078; font-variant-numeric: tabular-nums; }
+.ne-year-progress > span:first-child { white-space: nowrap; }
+.ne-year-track { flex: 1; height: 4px; background: #e8edf3; border-radius: 8px; overflow: hidden; display: block; min-width: 44px; }
+.ne-year-track > span { display: block; height: 100%; border-radius: inherit; background: #0b57d0; transition: width .2s ease; }
+.ne-session-chips { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid #edf0f4; background: #fafbfd; }
+.ne-session-chip { border: 0; background: transparent; padding: 7px 8px; font: 11px/1.4 var(--ui-font); color: #5f6368; cursor: pointer; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .15s, color .15s; }
+.ne-session-chip + .ne-session-chip { border-left: 1px solid #edf0f4; }
+.ne-session-chip:hover { background: #edf3ff; color: #0b57d0; }
+.ne-session-chip.has-progress { color: #0b57d0; font-weight: 500; }
+.ne-session-chip.is-complete { color: #137333; font-weight: 500; }
+.bank-list .ne-subject-card.is-expanded > .bank-open { min-height: 76px; }
+@media (max-width: 700px) {
+    .ne-subject-menu { padding: 14px; gap: 12px; }
+    .ne-all-button { grid-template-columns: 36px minmax(0, 1fr); gap: 10px 12px; padding: 12px 14px; }
+    .ne-all-badge { width: 36px; height: 36px; font-size: 15px; }
+    .ne-all-progress { grid-column: 1 / -1; flex-direction: row; align-items: center; border-top: 1px solid #d5e2f7; padding-top: 10px; }
+    .ne-year-grid { grid-template-columns: repeat(auto-fill, minmax(min(165px, 100%), 1fr)); gap: 8px; }
+}

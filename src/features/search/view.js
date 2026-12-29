@@ -102,24 +102,26 @@ export function mountQuestionSearch({ input, host, readBank, getUser, getScope, 
         more.hidden = results.length <= list.childElementCount;
         more.textContent = `顯示更多題目（${list.childElementCount}/${results.length}）`;
     }
+    const searchableScopes = ['library', 'national-exam', 'archive'];
+    const headingFor = scope => scope === 'archive' ? '典藏題目搜尋結果' : scope === 'national-exam' ? '國考題目搜尋結果' : '題目搜尋結果';
     async function search() {
         clearTimeout(timer);
         const id = ++request, query = normalizeSearchText(input.value), scope = getScope(), uid = getUser();
         filterBanks(query); list.replaceChildren(); results = []; more.hidden = true; retry.hidden = true;
-        host.hidden = !query || !['library', 'archive'].includes(scope);
+        host.hidden = !query || !searchableScopes.includes(scope);
         host.setAttribute('aria-busy', 'false');
         if (host.hidden) return;
-        heading.textContent = scope === 'archive' ? '典藏題目搜尋結果' : '題目搜尋結果';
+        heading.textContent = headingFor(scope);
         if (!uid) { status.textContent = '請先登入以搜尋題目。'; return; }
         if (!catalogReady) { status.textContent = '等待題庫目錄載入…'; return; }
         host.setAttribute('aria-busy', 'true'); status.textContent = '載入題目中…';
         const current = () => id === request && uid === getUser() && scope === getScope();
-        const loaded = await loader.load(scope === 'archive', progress => {
+        const loaded = await loader.load(scope, progress => {
             if (current()) status.textContent = `載入題目中… ${progress.done}/${progress.total} 份題庫`;
         });
         if (!current() || !loaded) return;
         host.setAttribute('aria-busy', 'false');
-        results = loaded.index.search(query, { archived: scope === 'archive' }); limit = 20;
+        results = loaded.index.search(query, { scope }); limit = 20;
         status.textContent = results.length ? `找到 ${results.length} 題` : '沒有符合的題目';
         if (loaded.failures.length) {
             status.textContent += ` · ${loaded.failures.length} 份題庫載入失敗，搜尋結果尚未完整`; retry.hidden = false;
@@ -128,8 +130,9 @@ export function mountQuestionSearch({ input, host, readBank, getUser, getScope, 
     }
     function schedule() {
         cancel(); const query = normalizeSearchText(input.value); filterBanks(query);
-        if (!query || composing || !['library', 'archive'].includes(getScope())) return;
-        host.hidden = false; heading.textContent = getScope() === 'archive' ? '典藏題目搜尋結果' : '題目搜尋結果';
+        const scope = getScope();
+        if (!query || composing || !searchableScopes.includes(scope)) return;
+        host.hidden = false; heading.textContent = headingFor(scope);
         status.textContent = '搜尋中…'; timer = setTimeout(() => void search(), 150);
     }
     input.addEventListener('input', schedule);

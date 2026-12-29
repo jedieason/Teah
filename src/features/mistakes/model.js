@@ -1,10 +1,10 @@
-import { getArchivedBankKeys, isArchivedSource as isArchivedMistake } from '../../shared/banks.js';
+import { getArchivedBankKeys, isArchivedSource as isArchivedMistake, stripBankPrefixes } from '../../shared/banks.js';
 import { isQuestionImage, normalizeQuestionOptions } from '../../shared/content.js';
 import { normalizeQuestion } from '../learning/model.js';
 
 // Pure helpers shared by the notebook, practice sessions and persistence.
 export function quizLabel(key = '') {
-    const clean = key.replace(/^_Archive_/, '').replace(/\.json$/, '');
+    const clean = stripBankPrefixes(key).replace(/\.json$/, '');
     const parts = clean.split(/[｜|]/);
     return { subject: parts.length > 1 ? parts.shift() : '其他', title: parts.join('｜') };
 }

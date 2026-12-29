@@ -1,4 +1,5 @@
 import { normalizeQuestionOptions } from '../../shared/content.js';
+import { stripBankPrefixes } from '../../shared/banks.js';
 
 export const DAY = 86400000;
 export function normalizeQuestion(q, source = '', index = 0) {
@@ -9,7 +10,7 @@ export function normalizeQuestion(q, source = '', index = 0) {
         ...q,
         questionId: q.questionId || `legacy_${(hash >>> 0).toString(16)}`,
         revision: q.revision || 1,
-        taxonomy: { subject: source.replace(/^_Archive_/, '').split(/[｜|/]/)[0] || '未分類', system: '', topic: '', subtopic: '', competency: '', difficulty: '', year: '', tags: [], ...q.taxonomy }
+        taxonomy: { subject: stripBankPrefixes(source).split(/[｜|/]/)[0] || '未分類', system: '', topic: '', subtopic: '', competency: '', difficulty: '', year: '', tags: [], ...q.taxonomy }
     };
     if (q.options) {
         normalized.options = normalizeQuestionOptions(q.options);

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { bankTitle, validBankName } from '../../src/shared/banks.js';
+import { NATIONAL_EXAM_PREFIX, bankTitle, validBankName } from '../../src/shared/banks.js';
 import { isQuestionImage, validateQuiz } from '../../src/shared/content.js';
 import { normalizeQuestion } from '../../src/features/learning/model.js';
 
@@ -19,7 +19,7 @@ const questionFields = ['question', 'options', 'answer', 'explanation', 'origin'
 const removable = new Set(['options', 'image', 'taxonomy', 'provenance']);
 const maxImageBytes = 512 * 1024;
 const archived = key => key.startsWith('_Archive_');
-const displayTitle = (key, catalog) => bankTitle(key, catalog).replace(/^_Archive_/, '');
+const displayTitle = (key, catalog) => bankTitle(key, catalog).replace(/^_Archive_/, '').replace(/^_NationalExam_/, '');
 const isRecord = value => !!value && Object.getPrototypeOf(value) === Object.prototype;
 const hash = value => createHash('sha256').update(value).digest('hex');
 
@@ -54,10 +54,15 @@ function stored(value) {
     return pairs.length ? Object.fromEntries(pairs) : null;
 }
 
-function checkQuestionFields(fields, path) {
+function checkQuestionFields(fields, path, { allowEmptyExplanation = false } = {}) {
     checkKeys(fields, questionFields, path);
     for (const key of ['question', 'explanation', 'origin']) {
-        if (Object.hasOwn(fields, key)) checkText(fields[key], `${path}.${key}`, key === 'origin' ? 2000 : undefined);
+        if (!Object.hasOwn(fields, key)) continue;
+        if (key === 'explanation' && allowEmptyExplanation) {
+            if (typeof fields[key] !== 'string' || fields[key].length > 100000) throw bad(`${path}.${key} 必須是 0 至 100000 字的文字。`);
+            continue;
+        }
+        checkText(fields[key], `${path}.${key}`, key === 'origin' ? 2000 : undefined);
     }
     if (fields.options != null) {
         if (!isRecord(fields.options)) throw bad(`${path}.options 必須是選項物件。`);
@@ -105,20 +110,38 @@ function planImport(body) {
     const titles = new Set();
     return body.banks.map((bank, index) => {
         const path = `banks[${index}]`;
-        checkKeys(bank, ['title', 'questions'], path);
+        checkKeys(bank, ['title', 'questions', 'section', 'unit', 'subUnit', 'examSession'], path);
+        const isNationalExam = bank.section === 'national-exam';
+        if (bank.section !== undefined && !isNationalExam && bank.section !== 'library') {
+            throw bad(`${path}.section 只允許 library 或 national-exam。`);
+        }
+        for (const metaField of ['unit', 'subUnit', 'examSession']) {
+            if (bank[metaField] !== undefined) checkText(bank[metaField], `${path}.${metaField}`, 200);
+        }
         checkName(bank.title, `${path}.title`, true);
-        if (titles.has(bank.title)) throw bad(`題庫名稱重複：${bank.title}`);
-        titles.add(bank.title);
+        const key = isNationalExam && !bank.title.startsWith(NATIONAL_EXAM_PREFIX)
+            ? `${NATIONAL_EXAM_PREFIX}${bank.title}`
+            : bank.title;
+        checkName(key, `${path}.title`, true);
+        if (titles.has(key)) throw bad(`題庫名稱重複：${key}`);
+        titles.add(key);
         checkList(bank.questions, 1000, `${path}.questions`);
         bank.questions.forEach((q, qIndex) => {
             const location = `${path}.questions[${qIndex}]`;
-            checkQuestionFields(q, location);
-            for (const key of ['question', 'explanation', 'origin']) checkText(q[key], `${location}.${key}`);
+            checkQuestionFields(q, location, { allowEmptyExplanation: isNationalExam });
+            for (const field of ['question', 'origin']) checkText(q[field], `${location}.${field}`);
+            if (!isNationalExam) checkText(q.explanation, `${location}.explanation`);
         });
         checkQuiz(bank.questions, `${path}.questions`);
         const fingerprint = hash(JSON.stringify(stored(bank)));
-        const rows = bank.questions.map((q, i) => ({ ...stored(q), questionId: `q_${hash(`${fingerprint}:${i}`).slice(0, 40)}`, revision: 1 }));
-        return { key: bank.title, rows, fingerprint };
+        const rows = bank.questions.map((q, i) => ({ ...stored(q), ...(isNationalExam && q.explanation === '' ? { explanation: '' } : {}), questionId: `q_${hash(`${fingerprint}:${i}`).slice(0, 40)}`, revision: 1 }));
+        const metadata = isNationalExam ? {
+            section: 'national-exam',
+            ...(bank.unit ? { unit: bank.unit } : {}),
+            ...(bank.subUnit ? { subUnit: bank.subUnit } : {}),
+            ...(bank.examSession ? { examSession: bank.examSession } : {})
+        } : {};
+        return { key, rows, fingerprint, metadata };
     });
 }
 
@@ -145,6 +168,10 @@ export function createContentService(db, { now = Date.now } = {}) {
     const banksIn = catalog => Object.keys(catalog).filter(validBankName);
     const identify = (key, catalog) => ({
         key, title: displayTitle(key, catalog), archived: archived(key),
+        ...(catalog[key]?.section ? { section: catalog[key].section } : {}),
+        ...(catalog[key]?.unit ? { unit: catalog[key].unit } : {}),
+        ...(catalog[key]?.subUnit ? { subUnit: catalog[key].subUnit } : {}),
+        ...(catalog[key]?.examSession ? { examSession: catalog[key].examSession } : {}),
         count: catalog[key]?.count ?? null, storageKey: catalog[key]?.storageKey || key.replace(/^_Archive_/, '')
     });
 
@@ -206,7 +233,7 @@ export function createContentService(db, { now = Date.now } = {}) {
             if (apply && fresh.length) {
                 for (const { plan, version: bankVersion, staged } of fresh) {
                     if (!staged) await db.put(plan.key, plan.rows, bankVersion);
-                    nextCatalog[plan.key] = { count: plan.rows.length, storageKey: plan.key, agentImport: plan.fingerprint };
+                    nextCatalog[plan.key] = { count: plan.rows.length, storageKey: plan.key, agentImport: plan.fingerprint, ...plan.metadata };
                 }
                 delete nextCatalog.__empty;
                 await db.put('quizCatalog', nextCatalog, version);

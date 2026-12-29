@@ -1,7 +1,8 @@
 import { validateQuiz } from '../../shared/content.js';
+import { stripBankPrefixes } from '../../shared/banks.js';
 
 export function parseBankLabel(key) {
-    const clean = (key || '').replace(/^_Archive_/, ''), split = clean.indexOf('｜');
+    const clean = stripBankPrefixes(key || ''), split = clean.indexOf('｜');
     return split < 0 ? { subject: '其他', title: clean } : { subject: clean.slice(0, split), title: clean.slice(split + 1) };
 }
 

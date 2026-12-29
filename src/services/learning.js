@@ -2,6 +2,7 @@ import { database, auth, ref, get, set, runTransaction } from './firebase.js';
 import { enqueue, installOutbox, flushOutbox, storage } from './outbox.js';
 import { applyLearningEvent, normalizeQuestion, schedule } from '../features/learning/model.js';
 import { applyAttempt } from '../features/mistakes/model.js';
+import { isNationalExamProgress } from '../shared/national-exam.js';
 export let learningState = {};
 let owner = null;
 const cacheState = async uid => storage('cache', 'put', { id: `learning:${uid}`, uid, value: learningState });
@@ -34,7 +35,8 @@ installOutbox(() => auth.currentUser?.uid, async item => {
         }
     } else if (item.kind === 'progress') {
         await runTransaction(ref(database, `progress/${uid}/quizzes/${p.quizKey}`), old => old?.lastUpdated > p.progress.lastUpdated ? undefined : p.progress, { applyLocally: false });
-        await runTransaction(ref(database, `progress/${uid}/lastActive`), old => old?.lastUpdated > p.progress.lastUpdated ? undefined : { quizName: p.quizKey, selectedJson: p.progress.selectedJson, lastUpdated: p.progress.lastUpdated }, { applyLocally: false });
+        const lastActiveKey = isNationalExamProgress(p.quizKey, p.progress) ? 'lastActiveNationalExam' : 'lastActive';
+        await runTransaction(ref(database, `progress/${uid}/${lastActiveKey}`), old => old?.lastUpdated > p.progress.lastUpdated ? undefined : { quizName: p.quizKey, selectedJson: p.progress.selectedJson, lastUpdated: p.progress.lastUpdated }, { applyLocally: false });
     } else if (item.kind === 'preference') {
         await runTransaction(ref(database, `learning/${uid}/${p.key}`), old => old?.updatedAt > p.value.updatedAt ? undefined : p.value, { applyLocally: false });
     }

@@ -1,5 +1,12 @@
+import { isNationalExamBank } from '../../shared/banks.js';
+
 export const normalizeSearchText = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
 export const isArchivedBank = path => path.startsWith('_Archive_');
+export const matchesBankScope = (path, scope, catalog = null) => {
+    if (scope === true || scope === 'archive') return isArchivedBank(path);
+    if (scope === 'national-exam') return !isArchivedBank(path) && isNationalExamBank(path, catalog);
+    return !isArchivedBank(path) && !isNationalExamBank(path, catalog);
+};
 
 function grams(text, size) {
     const characters = Array.from(text), result = new Set();
@@ -54,7 +61,8 @@ export function createQuestionIndex() {
             banks.set(path, ids);
         },
         removeBank,
-        search(value, { archived = false } = {}) {
+        search(value, { archived = false, scope = null } = {}) {
+            const targetScope = scope ?? (archived ? 'archive' : 'library');
             const query = normalizeSearchText(value);
             if (!query) return [];
             const size = Math.min(3, Array.from(query).length);
@@ -65,7 +73,7 @@ export function createQuestionIndex() {
             for (const id of lists[0]) {
                 if (!lists.every(list => contains(list, id))) continue;
                 const doc = documents.get(id);
-                if (isArchivedBank(doc.path) !== archived) continue;
+                if (!matchesBankScope(doc.path, targetScope)) continue;
                 const fields = doc.fields.filter(field => field.text.includes(query)).map(field => field.key);
                 if (fields.length) matches.push({ question: doc.question, fields });
             }

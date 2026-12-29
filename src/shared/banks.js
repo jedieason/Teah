@@ -1,3 +1,6 @@
+export const ARCHIVE_PREFIX = '_Archive_';
+export const NATIONAL_EXAM_PREFIX = '_NationalExam_';
+
 export const reservedBankKeys = new Set([
     'progress', 'mistakes', 'mistake', 'API_KEY', 'quizCatalog', 'quizAliases', 'config', 'learning',
     'contentDrafts', 'auditLog', 'feedback', 'flashcard', 'questionImages', '__empty', '__proto__', 'constructor', 'prototype'
@@ -6,6 +9,17 @@ export const reservedBankKeys = new Set([
 export function validBankName(name) {
     return typeof name === 'string' && !!name.trim() && !/[.#$\[\]/\x00-\x1f\x7f]/u.test(name)
         && !reservedBankKeys.has(name) && new TextEncoder().encode(name).length <= 768;
+}
+
+export function stripBankPrefixes(key = '') {
+    return String(key || '').replace(/^_Archive_/, '').replace(/^_NationalExam_/, '');
+}
+
+export function isNationalExamBank(key, catalog = null) {
+    if (!key || typeof key !== 'string') return false;
+    const withoutArchive = key.replace(/^_Archive_/, '');
+    if (withoutArchive.startsWith(NATIONAL_EXAM_PREFIX)) return true;
+    return catalog?.[key]?.section === 'national-exam';
 }
 
 export function bankTitle(key, catalog) {

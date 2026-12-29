@@ -18,7 +18,13 @@ import { flattenMistakes, canonicalQuestion, applyAttempt, reconcileMistakeOnErr
 import { createNotebook } from './features/mistakes/notebook.js';
 import { markdown, isQuestionImage, isTrueFalseOptions, getOrderedOptionEntries, normalizeQuestionOptions } from './shared/content.js';
 import { appendQuestionImage } from './shared/question-image.js';
-import { bankTitle } from './shared/banks.js';
+import { bankTitle, isNationalExamBank } from './shared/banks.js';
+import {
+    buildSyncedResumeState,
+    formatNationalExamTitle,
+    isNationalExamProgress,
+    parseCompositeNationalExamKey
+} from './shared/national-exam.js';
 import { streamGemini } from './services/gemini-stream.js';
 import { gradeShortAnswer, getScoreTier } from './services/ai-grader.js';
 import { findSubsequentQuizzes, getPastExamComparisonInfo } from './services/exam-dedup.js';
@@ -49,26 +55,32 @@ async function updateRestorePreview(user) {
     const hideSection = () => { if (continueSection) continueSection.style.display = 'none'; };
 
     try {
-        if (!user) { hideSection(); return; }
+        if (!user || libraryPage === 'archive') { hideSection(); return; }
 
-        const lastActiveSnap = await get(ref(database, `progress/${user.uid}/lastActive`));
+        const wantNationalExam = libraryPage === 'national-exam';
+        const lastActivePath = wantNationalExam
+            ? `progress/${user.uid}/lastActiveNationalExam`
+            : `progress/${user.uid}/lastActive`;
+        const lastActiveSnap = await get(ref(database, lastActivePath));
         let activeQuizName = null;
-        let resolvedSelectedJson = null;
         let maxTime = 0;
 
         if (lastActiveSnap.exists()) {
             const lastActive = lastActiveSnap.val();
-            activeQuizName = lastActive.quizName;
-            resolvedSelectedJson = lastActive.selectedJson;
-            maxTime = lastActive.lastUpdated || 0;
+            const candidate = userProgressCache[lastActive.quizName];
+            if (isNationalExamProgress(lastActive.quizName, candidate || lastActive, catalogData) === wantNationalExam) {
+                activeQuizName = lastActive.quizName;
+                maxTime = lastActive.lastUpdated || 0;
+            }
         }
 
-        // Compare against local cache to ensure the most recent practice is used (even before Firebase sync)
+        // Compare against local cache within the same scope (題庫 vs 國考 are strictly isolated)
         for (const [key, cached] of Object.entries(userProgressCache)) {
-            if (cached && cached.lastUpdated && cached.lastUpdated > maxTime) {
+            if (!cached || !cached.lastUpdated) continue;
+            if (isNationalExamProgress(key, cached, catalogData) !== wantNationalExam) continue;
+            if (cached.lastUpdated > maxTime) {
                 maxTime = cached.lastUpdated;
                 activeQuizName = key;
-                resolvedSelectedJson = cached.selectedJson;
             }
         }
 
@@ -78,7 +90,12 @@ async function updateRestorePreview(user) {
         if (!p) { hideSection(); return; }
 
         const isMistake = p.sessionKind === 'mistake' || !!p.isMistakePracticeMode || (typeof activeQuizName === 'string' && activeQuizName.startsWith('session_') && !!p.isMistakePracticeMode);
-        const baseName = isMistake ? '錯題複習' : resolveQuizTitle({ selectedJson: getBankTitle(p.selectedJson), sessionKind: p.sessionKind, defaultTitle: '最近的中斷點' });
+        const composite = parseCompositeNationalExamKey(p.progressKey || activeQuizName || p.selectedJson);
+        const baseName = isMistake
+            ? '錯題複習'
+            : composite
+                ? composite.title
+                : resolveQuizTitle({ selectedJson: formatNationalExamTitle(getBankTitle(p.selectedJson), catalogData), sessionKind: p.sessionKind, defaultTitle: '最近的中斷點' });
         const fileName = !isMistake && p.isSkipRepeatMode ? `${baseName} · 非考古題` : baseName;
 
         let total = 0;
@@ -115,6 +132,9 @@ async function updateRestorePreview(user) {
 let sessionId = crypto.randomUUID();
 let sessionMode = 'study';
 let sessionKind = 'bank';
+let activeProgressKey = null;
+let activeExamScope = 'library';
+let activeCustomTitle = null;
 let isSkipRepeatMode = false;
 let sessionTimeLimit = 15;
 let activeShuffleOptions = false;
@@ -211,12 +231,18 @@ window.MathJax = {
 // 初始化測驗
 async function initQuiz() {
     libraryLocations[libraryPage].scroll = window.scrollY;
-    if (['library', 'archive'].includes(libraryPage)) libraryLocations[libraryPage].query = document.getElementById('bankSearch').value;
+    if (['library', 'national-exam', 'archive'].includes(libraryPage)) libraryLocations[libraryPage].query = document.getElementById('bankSearch').value;
     sessionId = crypto.randomUUID();
     isSkipRepeatMode = !!customSession?.isSkipRepeatMode;
+    activeProgressKey = customSession?.progressKey || null;
+    activeCustomTitle = customSession?.title || null;
+    activeExamScope = customSession?.examScope
+        || (isNationalExamBank(selectedJson, catalogData) || Boolean(parseCompositeNationalExamKey(activeProgressKey || selectedJson)) || libraryPage === 'national-exam'
+            ? 'national-exam' : 'library');
+    const isCompositeSession = Boolean(activeProgressKey && parseCompositeNationalExamKey(activeProgressKey));
     activeShuffleOptions = customSession ? (customSession.shuffleOptions ?? (quizOrderMode === 'shuffle')) : (quizOrderMode === 'shuffle');
     sessionTimeLimit = customSession?.timeLimit ?? 15;
-    sessionKind = customSession && !isSkipRepeatMode ? 'custom' : 'bank';
+    sessionKind = customSession && !isSkipRepeatMode && !isCompositeSession ? 'custom' : 'bank';
     sessionMode = customSession?.mode || 'study';
     document.body.classList.toggle('exam-active', sessionMode === 'exam');
     isMistakePracticeMode = false;
@@ -228,8 +254,11 @@ async function initQuiz() {
     allQuestions = JSON.parse(JSON.stringify(questions));
     allQuestions.forEach((q, idx) => {
         q.originalIndex = q.originalIndex ?? idx;
+        if (!q.sourcePath && selectedJson && !parseCompositeNationalExamKey(selectedJson)) {
+            q.sourcePath = selectedJson;
+        }
     });
-    if (sessionKind !== 'custom' || isSkipRepeatMode) {
+    if (sessionKind !== 'custom' || isSkipRepeatMode || isCompositeSession) {
         if (quizOrderMode === 'shuffle') {
             shuffle(allQuestions);
         } else if (quizOrderMode === 'reverse') {
@@ -326,10 +355,11 @@ async function initQuiz() {
     document.querySelector('.quiz-container').style.display = 'flex';
 
     // Update the quiz title with the current file name
-    const fileName = getBankTitle(selectedJson).split('/').pop().replace('.json', '');
+    const fileName = activeCustomTitle || formatNationalExamTitle(getBankTitle(selectedJson), catalogData).split('/').pop().replace('.json', '');
     const titleText = isSkipRepeatMode ? `${fileName} · 非考古題` : `${fileName}`;
     document.querySelector('.quiz-title').innerText = `${titleText}`;
     document.title = `${titleText} - 題矣`;
+    updateQuizReturnLabel();
 
     createProgressDots();
     renderQuestion(currentIndex);
@@ -1009,7 +1039,7 @@ function showEndScreen() {
     const sources = new Set(allQuestions.map(q => q.sourcePath || selectedJson));
     subtitle.textContent = isMistakePracticeMode
         ? `錯題複習 · ${sources.size} 份題庫`
-        : getBankTitle(selectedJson).replace(/^_Archive_/, '').replace(/\.json$/, '');
+        : activeCustomTitle || formatNationalExamTitle(activeProgressKey || getBankTitle(selectedJson), catalogData).replace(/\.json$/, '');
     container.appendChild(subtitle);
     const totalQuestions = correct + wrong;
     const accuracy = totalQuestions ? Math.round(correct / totalQuestions * 100) : 0;
@@ -1044,7 +1074,7 @@ function showEndScreen() {
         <svg xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 -960 960 960" width="20" fill="currentColor">
             <path d="M160-120v-480l320-240 320 240v480H520v-240h-80v240H160Z"/>
         </svg>
-        <span>返回題庫</span>
+        <span>${activeExamScope === 'national-exam' ? '返回國考' : '返回題庫'}</span>
     `;
     resetBtn.addEventListener('click', () => {
         reviewFlashcardsHandle?.abort();
@@ -1063,7 +1093,8 @@ function showEndScreen() {
     `;
     downloadBtn.addEventListener('click', () => {
         const record = buildQuizRecord(allQuestions, {
-            selectedJson: getBankTitle(selectedJson),
+            title: activeCustomTitle || undefined,
+            selectedJson: formatNationalExamTitle(activeProgressKey || getBankTitle(selectedJson), catalogData),
             isMistakePracticeMode,
             sessionKind
         });
@@ -1478,7 +1509,12 @@ async function fetchQuizList() {
         if (request !== catalogRequest || uid !== auth.currentUser?.uid || page !== libraryPage) return;
         catalogData = data;
         catalogPaths = Object.keys(data);
-        bankLibrary.render(data, { archived: viewArchiveMode, folder: currentActiveFolder });
+        bankLibrary.render(data, {
+            scope: ['library', 'national-exam', 'archive'].includes(libraryPage) ? libraryPage : (viewArchiveMode ? 'archive' : 'library'),
+            archived: viewArchiveMode,
+            folder: currentActiveFolder,
+            expandedSubject: currentExpandedSubject
+        });
         questionSearch.setCatalog(data);
     } catch (error) {
         if (request !== catalogRequest || uid !== auth.currentUser?.uid || page !== libraryPage) return;
@@ -2148,11 +2184,25 @@ function saveProgress() {
     });
     const uid = auth.currentUser.uid;
     const isMistake = isMistakePracticeMode || sessionKind === 'mistake';
-    const quizName = sessionKind === 'custom' || isMistake || allQuestions.some(q => q.sourcePath && q.sourcePath !== selectedJson) ? `session_${sessionId}` : getQuizStorageName(selectedJson);
+    const isComposite = Boolean(activeProgressKey && parseCompositeNationalExamKey(activeProgressKey));
+    const quizName = isMistake
+        ? `session_${sessionId}`
+        : isComposite
+            ? activeProgressKey
+            : (sessionKind === 'custom' || allQuestions.some(q => q.sourcePath && q.sourcePath !== selectedJson))
+                ? `session_${sessionId}`
+                : getQuizStorageName(selectedJson);
+    const isNationalExam = activeExamScope === 'national-exam'
+        || isNationalExamBank(selectedJson, catalogData)
+        || isComposite
+        || allQuestions.some(q => isNationalExamBank(q.sourcePath, catalogData));
     const progress = JSON.parse(JSON.stringify({
         allQuestions,
         currentIndex,
         selectedJson,
+        progressKey: isComposite ? activeProgressKey : null,
+        customTitle: activeCustomTitle || null,
+        examScope: isNationalExam ? 'national-exam' : 'library',
         sessionId,
         sessionMode,
         sessionKind: isMistake ? 'mistake' : sessionKind,
@@ -2205,7 +2255,11 @@ function restoreProgress(quizName = null) {
     if (quizName) {
         getQuizNamePromise = Promise.resolve(quizName);
     } else {
-        getQuizNamePromise = get(ref(database, `progress/${auth.currentUser.uid}/lastActive`)).then(snapshot => {
+        const wantNationalExam = libraryPage === 'national-exam';
+        const lastActivePath = wantNationalExam
+            ? `progress/${auth.currentUser.uid}/lastActiveNationalExam`
+            : `progress/${auth.currentUser.uid}/lastActive`;
+        getQuizNamePromise = get(ref(database, lastActivePath)).then(snapshot => {
             if (snapshot.exists()) {
                 return snapshot.val().quizName;
             }
@@ -2215,6 +2269,7 @@ function restoreProgress(quizName = null) {
                 let maxTime = 0;
                 for (const key of keys) {
                     const p = userProgressCache[key];
+                    if (isNationalExamProgress(key, p, catalogData) !== wantNationalExam) continue;
                     if (p.lastUpdated && p.lastUpdated > maxTime) {
                         maxTime = p.lastUpdated;
                         latestQuiz = key;
@@ -2226,7 +2281,9 @@ function restoreProgress(quizName = null) {
         });
     }
 
+    let resolvedKeyForRestore = null;
     getQuizNamePromise.then(resolvedQuizName => {
+        resolvedKeyForRestore = resolvedQuizName;
         const local = userProgressCache[resolvedQuizName];
         if (local) return { exists: () => true, val: () => local };
         return get(ref(database, `progress/${auth.currentUser.uid}/quizzes/${resolvedQuizName}`));
@@ -2242,6 +2299,10 @@ function restoreProgress(quizName = null) {
         sessionTimeLimit = p.sessionTimeLimit ?? 15;
         isMistakePracticeMode = !!(p.isMistakePracticeMode || sessionKind === 'mistake');
         isSkipRepeatMode = !isMistakePracticeMode && !!p.isSkipRepeatMode;
+        const composite = parseCompositeNationalExamKey(p.progressKey || resolvedKeyForRestore || p.selectedJson);
+        activeProgressKey = composite ? composite.storageKey : null;
+        activeCustomTitle = p.customTitle || (composite ? composite.title : null);
+        activeExamScope = isNationalExamProgress(resolvedKeyForRestore, p, catalogData) ? 'national-exam' : 'library';
         document.body.classList.toggle('exam-active', sessionMode === 'exam');
 
         if (p.allQuestions) {
@@ -2307,7 +2368,7 @@ function restoreProgress(quizName = null) {
             }
         });
 
-        if (!isMistakePracticeMode) {
+        if (!isMistakePracticeMode && !activeProgressKey) {
             selectedJson = catalogPaths.find(path => getQuizStorageName(path) === getQuizStorageName(selectedJson)) || selectedJson;
             await loadQuestions();
             rebuildMappingsAfterRestore();
@@ -2324,10 +2385,13 @@ function restoreProgress(quizName = null) {
 
         document.querySelector('.start-screen').style.display = 'none';
         document.querySelector('.quiz-container').style.display = 'flex';
-        const baseTitle = isMistakePracticeMode ? '錯題複習' : resolveQuizTitle({ selectedJson: getBankTitle(selectedJson), sessionKind });
+        const baseTitle = isMistakePracticeMode
+            ? '錯題複習'
+            : activeCustomTitle || resolveQuizTitle({ selectedJson: formatNationalExamTitle(getBankTitle(selectedJson), catalogData), sessionKind });
         const titleText = !isMistakePracticeMode && isSkipRepeatMode ? `${baseTitle} · 非考古題` : baseTitle;
         document.querySelector('.quiz-title').innerText = `${titleText}`;
         document.title = `${titleText} - 題矣`;
+        updateQuizReturnLabel();
 
         let cCount = 0;
         let wCount = 0;
@@ -2721,14 +2785,26 @@ if (menuLogout) menuLogout.addEventListener('click', async () => {
 const menuEditQuizName = document.getElementById('menuEditQuizName');
 let viewArchiveMode = false;
 let currentActiveFolder = null;
+let currentExpandedSubject = null;
 let libraryPage = 'library';
 let learningHub = null;
-const libraryLocations = { library: { folder: null, scroll: 0, query: '' }, archive: { folder: null, scroll: 0, query: '' }, collection: { scroll: 0 }, flashcard: { scroll: 0 }, learning: { scroll: 0 } };
+const libraryLocations = {
+    library: { folder: null, expandedSubject: null, scroll: 0, query: '' },
+    'national-exam': { folder: null, expandedSubject: null, scroll: 0, query: '' },
+    archive: { folder: null, expandedSubject: null, scroll: 0, query: '' },
+    collection: { scroll: 0 },
+    flashcard: { scroll: 0 },
+    learning: { scroll: 0 }
+};
 function showLibraryPage(page) {
     const old = libraryLocations[libraryPage];
     if (libraryPage === 'learning' && page !== 'learning') learningHub?.close();
     if (page !== libraryPage) { old.scroll = window.scrollY; bankLibrary.stopManaging(); }
-    if (['library', 'archive'].includes(libraryPage)) { old.folder = currentActiveFolder; old.query = document.getElementById('bankSearch').value; }
+    if (['library', 'national-exam', 'archive'].includes(libraryPage)) {
+        old.folder = currentActiveFolder;
+        old.expandedSubject = currentExpandedSubject;
+        old.query = document.getElementById('bankSearch').value;
+    }
     libraryPage = page;
     questionSearch.cancel();
     document.querySelector('.home-content').hidden = ['collection', 'flashcard', 'learning'].includes(page);
@@ -2736,7 +2812,7 @@ function showLibraryPage(page) {
     document.getElementById('flashcardPage').hidden = page !== 'flashcard';
     document.getElementById('learningPage').hidden = page !== 'learning';
     closeControlsMenu();
-    for (const [id, name] of [['homeLibrary', 'library'], ['homeStarred', 'collection'], ['homeArchive', 'archive'], ['homeLearning', 'learning']]) {
+    for (const [id, name] of [['homeLibrary', 'library'], ['homeNationalExam', 'national-exam'], ['homeStarred', 'collection'], ['homeArchive', 'archive'], ['homeLearning', 'learning']]) {
         const button = document.getElementById(id);
         if (page === name) button?.setAttribute('aria-current', 'page'); else button?.removeAttribute('aria-current');
     }
@@ -2753,9 +2829,10 @@ function showLibraryPage(page) {
     if (page === 'learning') {
         learningHub?.render();
         window.scrollTo(0, libraryLocations[page].scroll);
-    } else if (['library', 'archive'].includes(page)) {
+    } else if (['library', 'national-exam', 'archive'].includes(page)) {
         viewArchiveMode = page === 'archive';
         currentActiveFolder = libraryLocations[page].folder;
+        currentExpandedSubject = libraryLocations[page].expandedSubject ?? null;
         const pageTitle = document.getElementById('libraryPageTitle');
         const sectionHeader = document.getElementById('librarySectionHeader');
         if (pageTitle) pageTitle.textContent = viewArchiveMode ? '典藏庫' : '';
@@ -2763,17 +2840,18 @@ function showLibraryPage(page) {
         document.querySelector('.home-content').classList.toggle('archive-page', viewArchiveMode);
         const search = document.getElementById('bankSearch');
         if (search) {
-            search.placeholder = viewArchiveMode ? '搜尋典藏題目或選項' : '搜尋題目或選項';
+            search.placeholder = viewArchiveMode ? '搜尋典藏題目或選項' : page === 'national-exam' ? '搜尋國考題目或選項' : '搜尋題目或選項';
             search.setAttribute('aria-label', search.placeholder);
             search.value = libraryLocations[page].query;
         }
+        updateRestorePreview(auth.currentUser);
         const requested = page;
         fetchQuizList().then(() => { if (libraryPage === requested) window.scrollTo(0, libraryLocations[page].scroll); });
     } else window.scrollTo(0, libraryLocations[page].scroll);
 }
 
 if (menuEditQuizName) menuEditQuizName.addEventListener('click', () => {
-    if (!['library', 'archive'].includes(libraryPage)) showLibraryPage('library');
+    if (!['library', 'national-exam', 'archive'].includes(libraryPage)) showLibraryPage('library');
     bankLibrary.toggleManage();
     closeControlsMenu();
 });
@@ -4063,6 +4141,9 @@ async function startMistakePractice(items, { orderMode = null, title = '' } = {}
     if (!items.length) return;
     sessionId = crypto.randomUUID(); sessionMode = 'study';
     sessionKind = 'mistake';
+    activeProgressKey = null;
+    activeCustomTitle = title || null;
+    activeExamScope = items.every(m => isNationalExamBank(m.sourcePath || m.quizKey, catalogData)) ? 'national-exam' : 'library';
     isMistakePracticeMode = true;
     isSkipRepeatMode = false;
     document.body.classList.remove('exam-active');
@@ -4151,7 +4232,215 @@ const bankBrowse = mountBankBrowse({
     alert: showCustomAlert
 });
 
-async function openQuizActionModal(key, progress) {
+async function readBanksBatch(bankKeys, concurrency = 6) {
+    const byBank = new Map();
+    const queue = [...bankKeys];
+    await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+        while (queue.length) {
+            const key = queue.shift();
+            const rows = await readBank(key);
+            byBank.set(key, rows.map((q, idx) => ({ ...q, sourcePath: q.sourcePath || key, originalIndex: q.originalIndex ?? idx })));
+        }
+    }));
+    return byBank;
+}
+
+async function startSyncedResumeQuiz({ key, progressKey = null, bankKeys, answeredByBank, title, examScope = 'national-exam' }) {
+    if (!learningDataReady) { showCustomAlert('學習紀錄尚未載入，請重新整理後再試。'); return; }
+    const byBank = await readBanksBatch(bankKeys);
+    const { allQuestions: resumedQuestions, currentIndex: resumedIndex } = buildSyncedResumeState(bankKeys, byBank, answeredByBank);
+    if (!resumedQuestions.length) {
+        showCustomAlert('題庫沒有可用題目。');
+        return;
+    }
+    libraryLocations[libraryPage].scroll = window.scrollY;
+    if (['library', 'national-exam', 'archive'].includes(libraryPage)) libraryLocations[libraryPage].query = document.getElementById('bankSearch').value;
+    sessionId = crypto.randomUUID();
+    sessionMode = 'study';
+    sessionKind = 'bank';
+    isMistakePracticeMode = false;
+    isSkipRepeatMode = false;
+    activeProgressKey = progressKey;
+    activeCustomTitle = title || null;
+    activeExamScope = examScope;
+    selectedJson = key;
+    questions = resumedQuestions;
+    allQuestions = resumedQuestions;
+    currentIndex = resumedIndex;
+    isTestCompleted = currentIndex >= allQuestions.length;
+    viewingIndex = isTestCompleted ? Math.max(0, allQuestions.length - 1) : currentIndex;
+    selectedOption = null;
+    selectedOptions = [];
+    initialQuestionCount = allQuestions.length;
+    correct = allQuestions.filter(q => q.isAnswered && q.isCorrect).length;
+    wrong = allQuestions.filter(q => q.isAnswered && !q.isCorrect).length;
+    document.getElementById('correct').innerText = correct;
+    document.getElementById('wrong').innerText = wrong;
+    document.body.classList.remove('exam-active');
+    document.querySelector('.start-screen').style.display = 'none';
+    document.querySelector('.quiz-container').style.display = 'flex';
+    const titleText = title || formatNationalExamTitle(getBankTitle(key), catalogData);
+    document.querySelector('.quiz-title').innerText = titleText;
+    document.title = `${titleText} - 題矣`;
+    updateQuizReturnLabel();
+    createProgressDots();
+    renderQuestion(viewingIndex);
+    saveProgress();
+}
+
+async function openCompositeQuizActionModal(descriptor) {
+    if (!learningDataReady) {
+        await fetchUserProgressAndMistakes(auth.currentUser);
+        if (!learningDataReady) return;
+    }
+    const modal = document.getElementById('quizActionModal');
+    const title = document.getElementById('quizActionTitle');
+    const status = document.getElementById('quizActionStatus');
+    const resumeBtn = document.getElementById('quizActionResumeBtn');
+    const redoWrongBtn = document.getElementById('quizActionRedoWrongBtn');
+    const wrongCountEl = document.getElementById('quizActionWrongCount');
+    const restartBtn = document.getElementById('quizActionRestartBtn');
+    const filterSection = document.getElementById('quizActionFilterSection');
+    const editContentBtn = document.getElementById('quizActionEditContentBtn');
+    const browseBtn = document.getElementById('quizActionBrowseBtn');
+    if (!modal) return;
+
+    currentQuizDedupResult = null;
+    quizDedupCheckToken++;
+    if (filterSection) filterSection.style.display = 'none';
+    if (editContentBtn) editContentBtn.style.display = 'none';
+
+    const { unit, storageKey, bankKeys, title: displayTitle, progress: syncedProg, answeredByBank } = descriptor;
+    const directProgress = userProgressCache[storageKey] || null;
+    const directDone = directProgress?.allQuestions ? directProgress.allQuestions.filter(q => q.isAnswered).length : 0;
+    const total = syncedProg?.total || bankKeys.reduce((sum, k) => sum + (catalogData[k]?.count || 0), 0);
+    const done = Math.min(total, Math.max(syncedProg?.done || 0, directDone));
+    const showResume = Boolean(directProgress && (directDone > 0 || directProgress.allQuestions?.length > 0)) || done > 0;
+    const complete = total > 0 && done >= total;
+    const fullTitle = `${unit}｜${displayTitle}`;
+
+    title.textContent = displayTitle;
+    document.getElementById('quizActionSubject').textContent = unit;
+    status.textContent = complete ? '已完成' : showResume ? '上次進度' : '題目數';
+    document.getElementById('quizActionCount').textContent = showResume ? `${done} / ${total} 題` : `${total} 題`;
+    document.getElementById('quizActionTrack').hidden = !showResume;
+    document.getElementById('quizActionFill').style.width = `${total ? done / total * 100 : 0}%`;
+    document.getElementById('quizActionOrder').textContent = showResume
+        ? complete ? '可查看本次作答，或重新練習。' : '從上次作答的位置繼續。'
+        : '';
+    updateQuizOrderSelectorUI();
+
+    resumeBtn.hidden = !showResume;
+    resumeBtn.style.display = showResume ? 'flex' : 'none';
+    resumeBtn.querySelector('span').textContent = complete ? '查看作答紀錄' : '繼續測驗';
+    resumeBtn.onclick = async () => {
+        closeQuizActionModal();
+        if (directProgress && directDone >= done) {
+            selectedJson = storageKey;
+            restoreProgress(storageKey);
+            return;
+        }
+        try {
+            await startSyncedResumeQuiz({
+                key: storageKey,
+                progressKey: storageKey,
+                bankKeys,
+                answeredByBank,
+                title: fullTitle,
+                examScope: 'national-exam'
+            });
+        } catch (err) {
+            console.error('Failed to resume composite quiz:', err);
+            showCustomAlert('題庫載入失敗，請重試。');
+        }
+    };
+
+    const unitMistakes = [];
+    const seenMistakeIds = new Set();
+    for (const key of bankKeys) {
+        for (const m of collectUnitMistakes({
+            key,
+            storageKey: getQuizStorageName(key),
+            mistakesCache: userMistakesCache,
+            progress: userProgressCache[getQuizStorageName(key)],
+            normalizeStorageKey: getQuizStorageName
+        })) {
+            const uid = m.questionId || `${m.sourcePath}:${m.question}`;
+            if (seenMistakeIds.has(uid)) continue;
+            seenMistakeIds.add(uid);
+            unitMistakes.push(m);
+        }
+    }
+    const hasUnitMistakes = unitMistakes.length > 0;
+    if (redoWrongBtn) {
+        redoWrongBtn.hidden = !hasUnitMistakes;
+        redoWrongBtn.style.display = hasUnitMistakes ? 'flex' : 'none';
+        if (wrongCountEl) wrongCountEl.textContent = hasUnitMistakes ? `${unitMistakes.length} 題` : '';
+        redoWrongBtn.onclick = () => {
+            if (!unitMistakes.length) return;
+            closeQuizActionModal();
+            startMistakePractice(unitMistakes, {
+                orderMode: quizOrderMode,
+                title: `${displayTitle} · 錯題複習`
+            }).catch(err => {
+                console.error('Failed to start unit mistake practice:', err);
+                showCustomAlert('無法開始重做錯題，請重試。');
+            });
+        };
+    }
+
+    restartBtn.className = showResume ? 'secondary-button' : 'primary-button';
+    restartBtn.querySelector('span').textContent = showResume ? '重新開始' : '開始測驗';
+    restartBtn.querySelector('span:last-child').hidden = showResume;
+    restartBtn.onclick = async () => {
+        closeQuizActionModal();
+        try {
+            const byBank = await readBanksBatch(bankKeys);
+            const combined = bankKeys.flatMap(k => byBank.get(k) || []);
+            if (!combined.length) throw new Error('題庫沒有可用題目。');
+            isMistakePracticeMode = false;
+            selectedJson = storageKey;
+            customSession = {
+                questions: combined,
+                mode: 'study',
+                shuffleOptions: quizOrderMode === 'shuffle',
+                timeLimit: 0,
+                progressKey: storageKey,
+                examScope: 'national-exam',
+                title: fullTitle
+            };
+            await initQuiz();
+        } catch (err) {
+            selectedJson = null;
+            document.querySelector('.start-screen').style.display = 'flex';
+            console.error('Failed to start composite quiz:', err);
+            showCustomAlert('題庫載入失敗，請重試。');
+        }
+    };
+
+    if (browseBtn) {
+        browseBtn.onclick = async () => {
+            closeQuizActionModal();
+            try {
+                const byBank = await readBanksBatch(bankKeys);
+                const combined = bankKeys.flatMap(k => byBank.get(k) || []);
+                await bankBrowse.open(fullTitle, {
+                    questions: combined,
+                    orderMode: quizOrderMode
+                });
+            } catch (err) {
+                console.error('Failed to open composite bank browse:', err);
+                showCustomAlert(err.message || '無法開啟瀏覽模式，請重試。');
+            }
+        };
+    }
+
+    modal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+    (showResume ? resumeBtn : restartBtn).focus();
+}
+
+async function openQuizActionModal(key, progress, options = {}) {
     if (!learningDataReady) {
         await fetchUserProgressAndMistakes(auth.currentUser);
         if (!learningDataReady) return;
@@ -4173,13 +4462,14 @@ async function openQuizActionModal(key, progress) {
     currentQuizDedupResult = null;
     const currentToken = ++quizDedupCheckToken;
 
-    const label = quizLabel(getBankTitle(key));
+    const label = quizLabel(formatNationalExamTitle(getBankTitle(key), catalogData));
     title.textContent = label.title;
     document.getElementById('quizActionSubject').textContent = label.subject;
     const total = progress?.allQuestions?.length || catalogData[key]?.count || 0;
-    const answered = progress?.allQuestions ? progress.allQuestions.filter(q => q.isAnswered).length : progress?.currentIndex || 0;
-    const done = Math.min(total, answered);
-    const showResume = !!progress && (done > 0 || progress.allQuestions?.length > 0);
+    const directAnswered = progress?.allQuestions ? progress.allQuestions.filter(q => q.isAnswered).length : progress?.currentIndex || 0;
+    const syncedDone = options?.syncedProgress?.done || 0;
+    const done = Math.min(total, Math.max(directAnswered, syncedDone));
+    const showResume = (!!progress && (directAnswered > 0 || progress.allQuestions?.length > 0)) || syncedDone > 0;
     const complete = total > 0 && done >= total;
     status.textContent = complete ? '已完成' : showResume ? '上次進度' : '題目數';
     document.getElementById('quizActionCount').textContent = showResume ? `${done} / ${total} 題` : `${total} 題`;
@@ -4192,8 +4482,30 @@ async function openQuizActionModal(key, progress) {
     resumeBtn.hidden = !showResume;
     resumeBtn.style.display = showResume ? 'flex' : 'none';
     resumeBtn.querySelector('span').textContent = complete ? '查看作答紀錄' : '繼續測驗';
-    resumeBtn.onclick = () => {
-        closeQuizActionModal(); selectedJson = key; restoreProgress(getQuizStorageName(key));
+    resumeBtn.onclick = async () => {
+        closeQuizActionModal();
+        if (progress && directAnswered >= syncedDone) {
+            selectedJson = key;
+            restoreProgress(getQuizStorageName(key));
+            return;
+        }
+        if (options?.answeredByBank) {
+            try {
+                await startSyncedResumeQuiz({
+                    key,
+                    progressKey: null,
+                    bankKeys: [key],
+                    answeredByBank: options.answeredByBank,
+                    title: formatNationalExamTitle(getBankTitle(key), catalogData),
+                    examScope: isNationalExamBank(key, catalogData) ? 'national-exam' : 'library'
+                });
+                return;
+            } catch (err) {
+                console.error('Failed to resume synced bank:', err);
+            }
+        }
+        selectedJson = key;
+        restoreProgress(getQuizStorageName(key));
     };
     const unitMistakes = collectUnitMistakes({
         key,
@@ -4335,6 +4647,7 @@ async function openQuizActionModal(key, progress) {
 
     const editContentBtn = document.getElementById('quizActionEditContentBtn');
     if (editContentBtn) {
+        editContentBtn.style.display = '';
         editContentBtn.onclick = () => {
             closeQuizActionModal();
             contentEditor?.open(key);
@@ -4466,9 +4779,13 @@ const contentEditor = mountContentEditor({
 const bankLibrary = mountBankLibrary({
     grid: unitsGrid, navigation: document.getElementById('folder-breadcrumb'), input: document.getElementById('bankSearch'),
     getUser: () => auth.currentUser?.uid,
-    getProgress: key => userProgressCache[key], getStorageKey: getQuizStorageName,
+    getProgress: key => userProgressCache[key],
+    getAllProgress: () => userProgressCache,
+    getStorageKey: getQuizStorageName,
     onFolder: folder => { currentActiveFolder = folder; },
-    onOpen: key => openQuizActionModal(key, userProgressCache[getQuizStorageName(key)]),
+    onExpandedSubject: subject => { currentExpandedSubject = subject; },
+    onOpen: (key, options) => openQuizActionModal(key, userProgressCache[getQuizStorageName(key)], options),
+    onOpenComposite: descriptor => openCompositeQuizActionModal(descriptor),
     onEditContent: (key, idx, opts) => contentEditor.open(key, idx, opts),
     onManage: managing => { const label = menuEditQuizName?.querySelector('.item-label'); if (label) label.textContent = managing ? '完成管理' : '管理題庫'; },
     refreshSearch: () => questionSearch?.refresh(),
@@ -4499,18 +4816,31 @@ function returnHome() {
     endScreenDiv?.remove();
     document.querySelector('.start-screen').style.display = 'flex';
     selectedJson = null;
+    activeProgressKey = null;
+    activeCustomTitle = null;
     document.title = '題矣';
     if (libraryPage === 'collection') openCollectionPage();
     document.getElementById('bankSearch').value = libraryLocations[libraryPage].query || '';
     updateRestorePreview(auth.currentUser);
-    if (Object.keys(catalogData).length) bankLibrary.render(catalogData, { archived: viewArchiveMode, folder: currentActiveFolder });
+    if (Object.keys(catalogData).length) {
+        bankLibrary.render(catalogData, {
+            scope: ['library', 'national-exam', 'archive'].includes(libraryPage) ? libraryPage : (viewArchiveMode ? 'archive' : 'library'),
+            archived: viewArchiveMode,
+            folder: currentActiveFolder,
+            expandedSubject: currentExpandedSubject
+        });
+    }
     fetchQuizList().then(() => window.scrollTo(0, libraryLocations[libraryPage].scroll));
 }
 const quizTitleLink = document.querySelector('.quiz-title');
+function updateQuizReturnLabel() {
+    const label = activeExamScope === 'national-exam' ? '返回國考' : '返回題庫';
+    quizTitleLink.title = label;
+    quizTitleLink.setAttribute('aria-label', label);
+}
 quizTitleLink.setAttribute('role', 'button');
 quizTitleLink.tabIndex = 0;
-quizTitleLink.title = '返回題庫';
-quizTitleLink.setAttribute('aria-label', '返回題庫');
+updateQuizReturnLabel();
 quizTitleLink.addEventListener('click', returnHome);
 quizTitleLink.addEventListener('keydown', event => {
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); returnHome(); }
@@ -4541,6 +4871,7 @@ const menuArchive = document.getElementById('menuArchive');
 if (menuArchive) menuArchive.onclick = () => showLibraryPage('archive');
 document.getElementById('homeArchive').onclick = () => showLibraryPage('archive');
 document.getElementById('homeLibrary').onclick = () => showLibraryPage('library');
+document.getElementById('homeNationalExam')?.addEventListener('click', () => showLibraryPage('national-exam'));
 document.getElementById('homeLibrary').setAttribute('aria-current', 'page');
 const collection = createCollection({
     host: document.getElementById('collectionPage'), getSourceLabel: source => getSourceTitle(source).replace(/^_Archive_/, ''), activate: () => showLibraryPage('collection'), renderMath: renderLatex,
